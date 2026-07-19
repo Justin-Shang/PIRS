@@ -23,6 +23,7 @@ export const settingsTable = pgTable("settings", {
 export const apiKeysTable = pgTable("api_keys", {
   keyPrefix: text("key_prefix").primaryKey(),
   keyHash: text("key_hash").notNull(),
+  keyValue: text("key_value").notNull().default(""),
   label: text("label"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   revokedAt: timestamp("revoked_at", { withTimezone: true }),

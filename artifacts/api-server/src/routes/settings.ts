@@ -29,6 +29,7 @@ async function formatSettings(s: typeof settingsTable.$inferSelect) {
     cron_screening: s.cronScreening,
     api_keys: apiKeys.map((k) => ({
       key_prefix: k.keyPrefix,
+      key_value: k.keyValue,
       created_at: k.createdAt.toISOString(),
       label: k.label || null,
     })),
@@ -56,16 +57,18 @@ router.put("/settings", async (req, res): Promise<void> => {
   res.json(await formatSettings(updated));
 });
 
-router.post("/settings/api-keys", async (_req, res): Promise<void> => {
+router.post("/settings/api-keys", async (req, res): Promise<void> => {
+  const { label } = req.body || {};
   const rawKey = `pirs_${uuidv4().replace(/-/g, "")}`;
   const keyPrefix = rawKey.slice(0, 12);
   const keyHash = crypto.createHash("sha256").update(rawKey).digest("hex");
 
-  await db.insert(apiKeysTable).values({ keyPrefix, keyHash });
+  await db.insert(apiKeysTable).values({ keyPrefix, keyHash, keyValue: rawKey, label: label || null });
 
   res.status(201).json({
     key: rawKey,
     key_prefix: keyPrefix,
+    key_value: rawKey,
     created_at: new Date().toISOString(),
   });
 });

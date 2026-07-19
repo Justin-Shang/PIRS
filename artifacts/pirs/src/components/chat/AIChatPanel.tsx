@@ -161,12 +161,14 @@ export const AIChatPanel = forwardRef<AIChatPanelHandle, AIChatPanelProps>(funct
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  // Auto-resize textarea
+  // Auto-resize textarea (up to ~6 lines ≈ 120px), then scroll
   useEffect(() => {
     const ta = textareaRef.current;
     if (ta) {
       ta.style.height = 'auto';
-      ta.style.height = `${Math.min(ta.scrollHeight, 120)}px`;
+      const capped = Math.min(ta.scrollHeight, 120);
+      ta.style.height = `${capped}px`;
+      ta.style.overflowY = ta.scrollHeight > 120 ? 'auto' : 'hidden';
     }
   }, [input]);
 
@@ -534,7 +536,7 @@ export const AIChatPanel = forwardRef<AIChatPanelHandle, AIChatPanelProps>(funct
                 onKeyDown={handleKeyDown}
                 placeholder={selectedStock ? `分析 ${selectedStock.name}...` : '输入问题...'}
                 rows={1}
-                className="flex-1 bg-muted/20 border border-border px-3 py-2 text-xs font-mono resize-none focus:outline-none focus:border-primary transition-colors placeholder:text-muted-foreground/50 min-h-[36px] max-h-[120px]"
+                className="flex-1 bg-muted/20 border border-border px-3 py-2 text-xs font-mono resize-none focus:outline-none focus:border-primary transition-colors placeholder:text-muted-foreground/50 min-h-[36px] overflow-hidden"
                 disabled={isStreaming && !abortRef.current}
               />
               {isStreaming ? (

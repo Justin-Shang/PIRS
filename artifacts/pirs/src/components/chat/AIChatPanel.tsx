@@ -17,6 +17,7 @@ interface StockContext {
 
 export interface AIChatPanelHandle {
   sendMessage: (content: string) => void;
+  quoteIntoInput: (quotedText: string) => void;
 }
 
 interface AIChatPanelProps {
@@ -302,8 +303,22 @@ export const AIChatPanel = forwardRef<AIChatPanelHandle, AIChatPanelProps>(funct
     }
   }, [messages, isStreaming, selectedStock, apiBase, reportId, saveMessages]);
 
+  // Populate the input box with a quoted section (without sending) and focus the textarea
+  const quoteIntoInput = useCallback((quotedText: string) => {
+    const formatted = `关于以下内容：\n\n> ${quotedText.trim()}\n\n你的看法是？`;
+    setInput(formatted);
+    // Focus + move cursor to end after state settles
+    setTimeout(() => {
+      const ta = textareaRef.current;
+      if (ta) {
+        ta.focus();
+        ta.selectionStart = ta.selectionEnd = formatted.length;
+      }
+    }, 30);
+  }, []);
+
   // Expose sendMessage imperatively so the parent can trigger prompts (e.g. from metric clicks)
-  useImperativeHandle(ref, () => ({ sendMessage }), [sendMessage]);
+  useImperativeHandle(ref, () => ({ sendMessage, quoteIntoInput }), [sendMessage, quoteIntoInput]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

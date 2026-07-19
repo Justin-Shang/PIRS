@@ -7,7 +7,7 @@ import {
   getGetResearchQueryKey,
   ResearchReport
 } from '@workspace/api-client-react';
-import { FileText, Loader2, Play, AlertCircle, RefreshCw, BarChart, FileJson, ChevronRight, ChevronLeft, MessageSquare, TrendingUp, Clock, ShieldAlert, Target } from 'lucide-react';
+import { FileText, Loader2, Play, AlertCircle, RefreshCw, BarChart, FileJson, ChevronRight, ChevronLeft, MessageSquare, TrendingUp, Clock, ShieldAlert, Target, Quote } from 'lucide-react';
 import { formatMultiplier, formatPercent } from '@/lib/format';
 import { LineChart, Line, BarChart as ReBarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer } from 'recharts';
 import { AIChatPanel, type AIChatPanelHandle } from '@/components/chat/AIChatPanel';
@@ -76,6 +76,14 @@ export default function Research() {
     // Small delay to let panel open first if it was closed
     setTimeout(() => {
       chatPanelRef.current?.sendMessage(prompt);
+    }, 50);
+  };
+
+  const handleQuoteIntoChat = (quotedText: string) => {
+    if (!chatOpen) setChatOpen(true);
+    // Small delay to let panel open/render first if it was closed
+    setTimeout(() => {
+      chatPanelRef.current?.quoteIntoInput(quotedText);
     }, 50);
   };
 
@@ -156,6 +164,7 @@ export default function Research() {
             <ReportViewer
               report={activeReport}
               onResearchPrompt={activeReport.status === 'done' ? handleResearchPrompt : undefined}
+              onQuoteSection={activeReport.status === 'done' ? handleQuoteIntoChat : undefined}
             />
           )
         ) : (
@@ -197,9 +206,10 @@ export default function Research() {
 interface ReportViewerProps {
   report: ResearchReport;
   onResearchPrompt?: (prompt: string) => void;
+  onQuoteSection?: (text: string) => void;
 }
 
-function ReportViewer({ report, onResearchPrompt }: ReportViewerProps) {
+function ReportViewer({ report, onResearchPrompt, onQuoteSection }: ReportViewerProps) {
   if (report.status === 'queued' || report.status === 'running') {
     return (
       <div className="flex-1 flex flex-col items-center justify-center space-y-6 text-primary">
@@ -317,8 +327,20 @@ function ReportViewer({ report, onResearchPrompt }: ReportViewerProps) {
 
         {/* Text Analyses */}
         {report.mda_analysis && (
-          <div className="border border-border">
-            <h3 className="bg-muted/30 border-b border-border p-3 font-mono font-bold text-sm uppercase">MD&A Analysis</h3>
+          <div className="border border-border group/section">
+            <div className="bg-muted/30 border-b border-border p-3 flex items-center justify-between">
+              <h3 className="font-mono font-bold text-sm uppercase">MD&A Analysis</h3>
+              {onQuoteSection && (
+                <button
+                  onClick={() => onQuoteSection(report.mda_analysis!)}
+                  className="opacity-0 group-hover/section:opacity-100 flex items-center gap-1.5 px-2 py-1 border border-border bg-background hover:border-primary/50 hover:bg-primary/5 transition-all text-[10px] font-mono text-muted-foreground hover:text-foreground"
+                  title="引用这段内容追问 AI"
+                >
+                  <Quote className="w-3 h-3 text-primary" />
+                  引用追问
+                </button>
+              )}
+            </div>
             <div className="p-4 prose prose-sm dark:prose-invert max-w-none font-sans text-foreground/80 leading-relaxed whitespace-pre-wrap">
               {report.mda_analysis}
             </div>
@@ -326,8 +348,20 @@ function ReportViewer({ report, onResearchPrompt }: ReportViewerProps) {
         )}
 
         {report.industry_analysis && (
-          <div className="border border-border">
-            <h3 className="bg-muted/30 border-b border-border p-3 font-mono font-bold text-sm uppercase">Industry Dynamics</h3>
+          <div className="border border-border group/section">
+            <div className="bg-muted/30 border-b border-border p-3 flex items-center justify-between">
+              <h3 className="font-mono font-bold text-sm uppercase">Industry Dynamics</h3>
+              {onQuoteSection && (
+                <button
+                  onClick={() => onQuoteSection(report.industry_analysis!)}
+                  className="opacity-0 group-hover/section:opacity-100 flex items-center gap-1.5 px-2 py-1 border border-border bg-background hover:border-primary/50 hover:bg-primary/5 transition-all text-[10px] font-mono text-muted-foreground hover:text-foreground"
+                  title="引用这段内容追问 AI"
+                >
+                  <Quote className="w-3 h-3 text-primary" />
+                  引用追问
+                </button>
+              )}
+            </div>
             <div className="p-4 prose prose-sm dark:prose-invert max-w-none font-sans text-foreground/80 leading-relaxed whitespace-pre-wrap">
               {report.industry_analysis}
             </div>
@@ -335,8 +369,20 @@ function ReportViewer({ report, onResearchPrompt }: ReportViewerProps) {
         )}
 
         {report.competition_analysis && (
-          <div className="border border-border">
-            <h3 className="bg-muted/30 border-b border-border p-3 font-mono font-bold text-sm uppercase">Competitive Landscape</h3>
+          <div className="border border-border group/section">
+            <div className="bg-muted/30 border-b border-border p-3 flex items-center justify-between">
+              <h3 className="font-mono font-bold text-sm uppercase">Competitive Landscape</h3>
+              {onQuoteSection && (
+                <button
+                  onClick={() => onQuoteSection(report.competition_analysis!)}
+                  className="opacity-0 group-hover/section:opacity-100 flex items-center gap-1.5 px-2 py-1 border border-border bg-background hover:border-primary/50 hover:bg-primary/5 transition-all text-[10px] font-mono text-muted-foreground hover:text-foreground"
+                  title="引用这段内容追问 AI"
+                >
+                  <Quote className="w-3 h-3 text-primary" />
+                  引用追问
+                </button>
+              )}
+            </div>
             <div className="p-4 prose prose-sm dark:prose-invert max-w-none font-sans text-foreground/80 leading-relaxed whitespace-pre-wrap">
               {report.competition_analysis}
             </div>

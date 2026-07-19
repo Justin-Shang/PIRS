@@ -1,11 +1,13 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'wouter';
-import { Bot, Plus, Send, Square, AlertTriangle, MessageSquare, Loader2 } from 'lucide-react';
+import {
+  Bot, Plus, Send, Square, MessageSquare, Loader2,
+  ChevronDown, ChevronRight, Wrench, CheckCircle2, Clock,
+} from 'lucide-react';
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
 
 function apiFetch(path: string, opts?: RequestInit) {
-  // Clerk session cookie is sent automatically for same-origin requests
   return fetch(`${BASE}/api${path}`, {
     ...opts,
     credentials: 'include',
@@ -24,11 +26,81 @@ interface Conversation {
   updatedAt: string;
 }
 
+interface ToolCall {
+  callId: string;
+  name: string;
+  status: 'running' | 'done';
+  input?: string;
+  output?: string;
+  collapsed: boolean;
+}
+
 interface Message {
   id?: string;
   role: 'user' | 'assistant';
   content: string;
   streaming?: boolean;
+  toolCalls?: ToolCall[];
+}
+
+// ── Tool call collapsible card ──
+function ToolCallCard({ call, onToggle }: { call: ToolCall; onToggle: () => void }) {
+  const isDone = call.status === 'done';
+  return (
+    <div className="border border-border/60 bg-background/50 text-xs font-mono mt-2 first:mt-0">
+      <button
+        onClick={onToggle}
+        className="w-full flex items-center gap-2 px-3 py-2 hover:bg-muted/30 transition-colors text-left"
+      >
+        {isDone ? (
+          <CheckCircle2 className="w-3 h-3 text-primary/70 shrink-0" />
+        ) : (
+          <Clock className="w-3 h-3 text-amber-500 shrink-0 animate-pulse" />
+        )}
+        <Wrench className="w-3 h-3 text-muted-foreground shrink-0" />
+        <span className="text-muted-foreground truncate flex-1">{call.name}</span>
+        {call.collapsed ? (
+          <ChevronRight className="w-3 h-3 text-muted-foreground shrink-0" />
+        ) : (
+          <ChevronDown className="w-3 h-3 text-muted-foreground shrink-0" />
+        )}
+      </button>
+      {!call.collapsed && (
+        <div className="border-t border-border/40 px-3 py-2 space-y-2">
+          {call.input && (
+            <div>
+              <div className="text-muted-foreground/60 text-[10px] uppercase mb-1">输入</div>
+              <pre className="text-muted-foreground whitespace-pre-wrap break-all leading-relaxed max-h-32 overflow-y-auto">
+                {tryPrettyJson(call.input)}
+              </pre>
+            </div>
+          )}
+          {call.output && (
+            <div>
+              <div className="text-muted-foreground/60 text-[10px] uppercase mb-1">输出</div>
+              <pre className="text-foreground/80 whitespace-pre-wrap break-all leading-relaxed max-h-48 overflow-y-auto">
+                {tryPrettyJson(call.output)}
+              </pre>
+            </div>
+          )}
+          {!isDone && !call.output && (
+            <div className="flex items-center gap-2 text-amber-500/80">
+              <Loader2 className="w-3 h-3 animate-spin" />
+              <span>执行中…</span>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function tryPrettyJson(s: string): string {
+  try {
+    return JSON.stringify(JSON.parse(s), null, 2);
+  } catch {
+    return s;
+  }
 }
 
 export default function TongtianxiaoPage() {
@@ -42,7 +114,6 @@ export default function TongtianxiaoPage() {
   const [loadingMsgs, setLoadingMsgs] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const readerRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // Check if Hermes is configured
   useEffect(() => {
@@ -95,17 +166,41 @@ export default function TongtianxiaoPage() {
   };
 
   const handleStop = async () => {
+    // IMPORTANT: call server-side stop FIRST so the server can read activeRunIds
+    // and cancel the Hermes run before the SSE connection close event clears state.
+    if (activeId) {
+      try {
+        await apiFetch(`/tongtianxiao/conversations/${activeId}/stop`, {
+          method: 'POST',
+          body: JSON.stringify({}),
+        });
+      } catch {
+        // best-effort — still cancel local reader below
+      }
+    }
+    // Then cancel local reader (stream may already be closing server-side)
     if (readerRef.current) {
       try { await readerRef.current.cancel(); } catch {}
       readerRef.current = null;
     }
-    if (activeId) {
-      apiFetch(`/tongtianxiao/conversations/${activeId}/stop`, { method: 'POST', body: JSON.stringify({}) }).catch(() => {});
-    }
     setStreaming(false);
-    // Mark any streaming message as done
     setMessages(prev =>
       prev.map(m => m.streaming ? { ...m, streaming: false } : m)
+    );
+  };
+
+  // Toggle a tool call's collapsed state within a specific message
+  const toggleToolCall = (msgIndex: number, callId: string) => {
+    setMessages(prev =>
+      prev.map((m, i) => {
+        if (i !== msgIndex) return m;
+        return {
+          ...m,
+          toolCalls: (m.toolCalls || []).map(tc =>
+            tc.callId === callId ? { ...tc, collapsed: !tc.collapsed } : tc
+          ),
+        };
+      })
     );
   };
 
@@ -132,7 +227,7 @@ export default function TongtianxiaoPage() {
     setMessages(prev => [...prev, { role: 'user', content: userMsg }]);
 
     // Add empty assistant bubble
-    setMessages(prev => [...prev, { role: 'assistant', content: '', streaming: true }]);
+    setMessages(prev => [...prev, { role: 'assistant', content: '', streaming: true, toolCalls: [] }]);
     setStreaming(true);
 
     try {
@@ -171,7 +266,17 @@ export default function TongtianxiaoPage() {
           const trimmed = line.trim();
           if (!trimmed || !trimmed.startsWith('data: ')) continue;
           try {
-            const evt = JSON.parse(trimmed.slice(6)) as { type: string; content?: string; message?: string };
+            const evt = JSON.parse(trimmed.slice(6)) as {
+              type: string;
+              content?: string;
+              message?: string;
+              status?: string;
+              callId?: string;
+              name?: string;
+              input?: string;
+              output?: string;
+            };
+
             if (evt.type === 'delta' && evt.content) {
               setMessages(prev => {
                 const next = [...prev];
@@ -179,6 +284,45 @@ export default function TongtianxiaoPage() {
                 if (last?.streaming) next[next.length - 1] = { ...last, content: last.content + evt.content };
                 return next;
               });
+            } else if (evt.type === 'tool_started') {
+              const newCall: ToolCall = {
+                callId: evt.callId || String(Date.now()),
+                name: evt.name || '工具调用',
+                status: 'running',
+                input: evt.input,
+                collapsed: false,
+              };
+              setMessages(prev => {
+                const next = [...prev];
+                const last = next[next.length - 1];
+                if (last?.streaming) {
+                  next[next.length - 1] = {
+                    ...last,
+                    toolCalls: [...(last.toolCalls || []), newCall],
+                  };
+                }
+                return next;
+              });
+            } else if (evt.type === 'tool_done') {
+              setMessages(prev => {
+                const next = [...prev];
+                const last = next[next.length - 1];
+                if (last?.streaming && last.toolCalls) {
+                  next[next.length - 1] = {
+                    ...last,
+                    toolCalls: last.toolCalls.map(tc =>
+                      tc.callId === evt.callId
+                        ? { ...tc, status: 'done', output: evt.output, collapsed: true }
+                        : tc
+                    ),
+                  };
+                }
+                return next;
+              });
+            } else if (evt.type === 'run_status') {
+              // Status update — no UI change needed beyond what streaming shows
+            } else if (evt.type === 'thinking') {
+              // Thinking delta — ignored in UI for now
             } else if (evt.type === 'done' || evt.type === 'stopped') {
               setMessages(prev => prev.map(m => m.streaming ? { ...m, streaming: false } : m));
               setStreaming(false);
@@ -187,7 +331,13 @@ export default function TongtianxiaoPage() {
               setMessages(prev => {
                 const next = [...prev];
                 const last = next[next.length - 1];
-                if (last?.streaming) next[next.length - 1] = { ...last, content: `⚠ ${evt.message || '未知错误'}`, streaming: false };
+                if (last?.streaming) {
+                  next[next.length - 1] = {
+                    ...last,
+                    content: `⚠ ${evt.message || '未知错误'}`,
+                    streaming: false,
+                  };
+                }
                 return next;
               });
               setStreaming(false);
@@ -200,7 +350,13 @@ export default function TongtianxiaoPage() {
         setMessages(prev => {
           const next = [...prev];
           const last = next[next.length - 1];
-          if (last?.streaming) next[next.length - 1] = { ...last, content: `⚠ 连接失败：${err.message}`, streaming: false };
+          if (last?.streaming) {
+            next[next.length - 1] = {
+              ...last,
+              content: `⚠ 连接失败：${err.message}`,
+              streaming: false,
+            };
+          }
           return next;
         });
       }
@@ -336,20 +492,38 @@ export default function TongtianxiaoPage() {
                     key={msg.id || i}
                     className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
                   >
-                    <div
-                      className={`max-w-[75%] px-4 py-3 font-mono text-sm leading-relaxed whitespace-pre-wrap ${
-                        msg.role === 'user'
-                          ? 'bg-primary text-primary-foreground'
-                          : 'border border-border bg-card text-foreground'
-                      }`}
-                    >
-                      {msg.content || (msg.streaming ? (
-                        <span className="flex items-center gap-2 text-muted-foreground">
-                          <Loader2 className="w-3 h-3 animate-spin" /> 思考中…
-                        </span>
-                      ) : '')}
-                      {msg.streaming && msg.content && (
-                        <span className="inline-block w-1 h-4 ml-0.5 bg-primary animate-pulse align-text-bottom" />
+                    <div className={`max-w-[75%] ${msg.role === 'user' ? '' : 'w-full'}`}>
+                      {/* Tool call cards (assistant only) */}
+                      {msg.role === 'assistant' && msg.toolCalls && msg.toolCalls.length > 0 && (
+                        <div className="mb-2 space-y-1">
+                          {msg.toolCalls.map(tc => (
+                            <ToolCallCard
+                              key={tc.callId}
+                              call={tc}
+                              onToggle={() => toggleToolCall(i, tc.callId)}
+                            />
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Message bubble */}
+                      {(msg.content || msg.streaming) && (
+                        <div
+                          className={`px-4 py-3 font-mono text-sm leading-relaxed whitespace-pre-wrap ${
+                            msg.role === 'user'
+                              ? 'bg-primary text-primary-foreground'
+                              : 'border border-border bg-card text-foreground'
+                          }`}
+                        >
+                          {msg.content || (msg.streaming ? (
+                            <span className="flex items-center gap-2 text-muted-foreground">
+                              <Loader2 className="w-3 h-3 animate-spin" /> 思考中…
+                            </span>
+                          ) : '')}
+                          {msg.streaming && msg.content && (
+                            <span className="inline-block w-1 h-4 ml-0.5 bg-primary animate-pulse align-text-bottom" />
+                          )}
+                        </div>
                       )}
                     </div>
                   </div>
@@ -362,7 +536,6 @@ export default function TongtianxiaoPage() {
             <div className="border-t border-border p-4 bg-card">
               <div className="flex gap-3 items-end">
                 <textarea
-                  ref={textareaRef}
                   value={input}
                   onChange={e => setInput(e.target.value)}
                   onKeyDown={handleKeyDown}
@@ -395,7 +568,7 @@ export default function TongtianxiaoPage() {
                 )}
               </div>
               <p className="text-[10px] font-mono text-muted-foreground/50 mt-2">
-                AI 对话 · 消息自动落库 · 历史刷新不丢失
+                AI 对话 · 消息自动落库 · 历史刷新不丢失 · 停止可终止服务端任务
               </p>
             </div>
           </>

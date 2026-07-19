@@ -1,4 +1,4 @@
-import { Router, type IRouter, type Request, type Response } from "express";
+import { Router, type IRouter, type Request, type Response as ExpressResponse } from "express";
 import { db } from "@workspace/db";
 import { settingsTable, hermesConversationsTable, hermesMessagesTable } from "@workspace/db";
 import { eq, asc, desc } from "drizzle-orm";
@@ -9,6 +9,8 @@ const router: IRouter = Router();
 
 // Track active SSE streams so we can abort them on stop
 const activeStreams = new Map<string, AbortController>();
+// Track active Hermes run IDs so we can cancel them server-side
+const activeRunIds = new Map<string, string>();
 
 interface HermesConfig {
   enabled: boolean;
@@ -38,8 +40,19 @@ function buildSessionKey(tenantId: string, userId: string, conversationId: strin
   return `tongtianxiao:web:${tenantId}:${userId}:${conversationId}`;
 }
 
+function buildHermesHeaders(hc: HermesConfig, sessionKey: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Accept: "text/event-stream",
+    "X-Hermes-Session-Key": sessionKey,
+    "Idempotency-Key": uuidv4(),
+  };
+  if (hc.auth_token) headers["Authorization"] = `Bearer ${hc.auth_token}`;
+  return headers;
+}
+
 // POST /tongtianxiao/conversations — create a new conversation
-router.post("/tongtianxiao/conversations", async (req: Request, res: Response): Promise<void> => {
+router.post("/tongtianxiao/conversations", async (req: Request, res: ExpressResponse): Promise<void> => {
   try {
     const hc = await getHermesConfig();
     const conversationId = uuidv4();
@@ -61,7 +74,7 @@ router.post("/tongtianxiao/conversations", async (req: Request, res: Response): 
 });
 
 // GET /tongtianxiao/conversations — list all conversations
-router.get("/tongtianxiao/conversations", async (_req: Request, res: Response): Promise<void> => {
+router.get("/tongtianxiao/conversations", async (_req: Request, res: ExpressResponse): Promise<void> => {
   try {
     const convs = await db
       .select({
@@ -81,8 +94,8 @@ router.get("/tongtianxiao/conversations", async (_req: Request, res: Response): 
 });
 
 // GET /tongtianxiao/conversations/:id/messages — list messages
-router.get("/tongtianxiao/conversations/:id/messages", async (req: Request, res: Response): Promise<void> => {
-  const { id } = req.params;
+router.get("/tongtianxiao/conversations/:id/messages", async (req: Request, res: ExpressResponse): Promise<void> => {
+  const id = String(req.params.id);
   try {
     const messages = await db
       .select()
@@ -96,9 +109,9 @@ router.get("/tongtianxiao/conversations/:id/messages", async (req: Request, res:
   }
 });
 
-// POST /tongtianxiao/conversations/:id/stream — SSE streaming chat
-router.post("/tongtianxiao/conversations/:id/stream", async (req: Request, res: Response): Promise<void> => {
-  const { id: conversationId } = req.params;
+// POST /tongtianxiao/conversations/:id/stream — SSE streaming chat via Runs API
+router.post("/tongtianxiao/conversations/:id/stream", async (req: Request, res: ExpressResponse): Promise<void> => {
+  const conversationId = String(req.params.id);
   const { message } = req.body as { message: string };
 
   if (!message?.trim()) {
@@ -174,7 +187,11 @@ router.post("/tongtianxiao/conversations/:id/stream", async (req: Request, res: 
     content: m.content,
   }));
 
-  const endpointUrl = `${hc.endpoint_url.replace(/\/$/, "")}/v1/responses`;
+  // Try Runs API first, fall back to Responses API
+  const baseUrl = hc.endpoint_url.replace(/\/$/, "");
+  const runsUrl = `${baseUrl}/v1/runs`;
+  const responsesUrl = `${baseUrl}/v1/responses`;
+
   const requestBody = {
     model: hc.model_name,
     input: inputMessages,
@@ -182,24 +199,55 @@ router.post("/tongtianxiao/conversations/:id/stream", async (req: Request, res: 
     ...(conv.lastResponseId ? { previous_response_id: conv.lastResponseId } : {}),
   };
 
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    Accept: "text/event-stream",
-  };
-  if (hc.auth_token) headers["Authorization"] = `Bearer ${hc.auth_token}`;
-  headers["X-Hermes-Session-Key"] = conv.hermesSessionKey;
-  headers["Idempotency-Key"] = uuidv4();
-
   let assistantContent = "";
   let lastResponseId = "";
 
+  // Handle client disconnect — only abort local stream; do NOT clear activeRunIds
+  // here because a concurrent /stop request may still need it to cancel the Hermes run.
+  req.on("close", () => {
+    const ctrl = activeStreams.get(conversationId);
+    if (ctrl) {
+      ctrl.abort();
+      activeStreams.delete(conversationId);
+    }
+  });
+
   try {
-    const upstream = await fetch(endpointUrl, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(requestBody),
-      signal: abortController.signal,
-    });
+    // Attempt Runs API first, fall back to Responses API on 404/405/501
+    let upstream: globalThis.Response;
+    let useRunsApi = false;
+
+    try {
+      const firstAttempt = await fetch(runsUrl, {
+        method: "POST",
+        headers: buildHermesHeaders(hc, conv.hermesSessionKey),
+        body: JSON.stringify(requestBody),
+        signal: abortController.signal,
+      });
+
+      if (firstAttempt.status === 404 || firstAttempt.status === 405 || firstAttempt.status === 501) {
+        // Runs API not available — fall back to Responses API
+        upstream = await fetch(responsesUrl, {
+          method: "POST",
+          headers: buildHermesHeaders(hc, conv.hermesSessionKey),
+          body: JSON.stringify(requestBody),
+          signal: abortController.signal,
+        });
+        useRunsApi = false;
+      } else {
+        upstream = firstAttempt;
+        useRunsApi = firstAttempt.ok;
+      }
+    } catch {
+      // Network error on runs endpoint — fall back
+      upstream = await fetch(responsesUrl, {
+        method: "POST",
+        headers: buildHermesHeaders(hc, conv.hermesSessionKey),
+        body: JSON.stringify(requestBody),
+        signal: abortController.signal,
+      });
+      useRunsApi = false;
+    }
 
     if (!upstream.ok) {
       const errText = await upstream.text();
@@ -208,6 +256,8 @@ router.post("/tongtianxiao/conversations/:id/stream", async (req: Request, res: 
       activeStreams.delete(conversationId);
       return;
     }
+
+    logger.info({ conversationId, useRunsApi }, "Hermes API selected");
 
     const reader = upstream.body?.getReader();
     if (!reader) {
@@ -232,43 +282,151 @@ router.post("/tongtianxiao/conversations/:id/stream", async (req: Request, res: 
         const trimmed = line.trim();
         if (!trimmed) continue;
         if (trimmed === "data: [DONE]") continue;
-        if (!trimmed.startsWith("data: ")) {
-          // Forward non-data lines as-is (e.g. event: lines)
-          continue;
-        }
+        if (!trimmed.startsWith("data: ")) continue;
 
         try {
-          const json = JSON.parse(trimmed.slice(6));
-
-          // Handle Hermes response events
+          const json = JSON.parse(trimmed.slice(6)) as Record<string, unknown>;
           const eventType = json.type as string | undefined;
 
-          if (eventType === "response.output_text.delta") {
-            const delta = json.delta as string;
-            if (delta) {
-              assistantContent += delta;
-              sendEvent({ type: "delta", content: delta });
+          // ── Runs API events ──
+          if (useRunsApi) {
+            // Extract run_id for cancellation from various event shapes
+            if (typeof json.run_id === "string" && !activeRunIds.has(conversationId)) {
+              activeRunIds.set(conversationId, json.run_id);
             }
-          } else if (eventType === "response.completed" || eventType === "response.done") {
-            lastResponseId = json.response?.id || json.id || "";
-          } else if (eventType === "response.thinking.delta") {
-            const thinking = json.delta as string;
-            if (thinking) {
-              sendEvent({ type: "thinking", content: thinking });
+
+            if (
+              eventType === "run.created" ||
+              eventType === "run.queued" ||
+              eventType === "thread.run.created" ||
+              eventType === "thread.run.queued"
+            ) {
+              const runId =
+                (json.id as string | undefined) ||
+                ((json.run as Record<string, unknown> | undefined)?.id as string | undefined) ||
+                ((json.data as Record<string, unknown> | undefined)?.id as string | undefined);
+              if (runId) activeRunIds.set(conversationId, runId);
+              sendEvent({ type: "run_status", status: "queued" });
+
+            } else if (
+              eventType === "run.in_progress" ||
+              eventType === "thread.run.in_progress"
+            ) {
+              sendEvent({ type: "run_status", status: "in_progress" });
+
+            } else if (
+              eventType === "tool_call_started" ||
+              eventType === "thread.run.step.created"
+            ) {
+              const tc = (json.tool_call as Record<string, unknown> | undefined) || {};
+              const stepDetails = (json.step_details as Record<string, unknown> | undefined) || {};
+              const firstCall = ((stepDetails.tool_calls as unknown[] | undefined)?.[0] as Record<string, unknown> | undefined) || {};
+              const fn = (firstCall.function as Record<string, unknown> | undefined) || {};
+
+              const toolName = String(tc.name || fn.name || json.name || "工具调用");
+              const callId = String(tc.id || firstCall.id || json.id || uuidv4());
+              const rawInput = tc.arguments || fn.arguments || json.input || "";
+              const toolInput = typeof rawInput === "string" ? rawInput : JSON.stringify(rawInput);
+
+              sendEvent({ type: "tool_started", callId, name: toolName, input: toolInput });
+
+            } else if (
+              eventType === "tool_call_done" ||
+              eventType === "tool_call_completed" ||
+              eventType === "thread.run.step.completed"
+            ) {
+              const tc = (json.tool_call as Record<string, unknown> | undefined) || {};
+              const stepDetails = (json.step_details as Record<string, unknown> | undefined) || {};
+              const firstCall = ((stepDetails.tool_calls as unknown[] | undefined)?.[0] as Record<string, unknown> | undefined) || {};
+
+              const callId = String(tc.id || firstCall.id || json.id || "");
+              const rawOutput = tc.output || firstCall.output || json.output || "";
+              const toolOutput = typeof rawOutput === "string" ? rawOutput : JSON.stringify(rawOutput);
+
+              sendEvent({ type: "tool_done", callId, output: toolOutput });
+
+            } else if (
+              eventType === "output_text.delta" ||
+              eventType === "thread.message.delta"
+            ) {
+              const delta =
+                (json.delta as string | undefined) ||
+                (((json.data as Record<string, unknown> | undefined)?.delta as Record<string, unknown> | undefined)
+                  ?.content as unknown[] | undefined)?.[0] &&
+                  (((((json.data as Record<string, unknown>)?.delta as Record<string, unknown>)
+                    ?.content as unknown[])[0]) as Record<string, unknown>)?.text &&
+                  ((((((json.data as Record<string, unknown>)?.delta as Record<string, unknown>)
+                    ?.content as unknown[])[0]) as Record<string, unknown>).text as Record<string, unknown>).value as string ||
+                "";
+              if (delta) {
+                assistantContent += delta;
+                sendEvent({ type: "delta", content: delta });
+              }
+
+            } else if (
+              eventType === "run.completed" ||
+              eventType === "thread.run.completed" ||
+              eventType === "run.done"
+            ) {
+              lastResponseId = String(
+                (json.id as string | undefined) ||
+                ((json.run as Record<string, unknown> | undefined)?.id as string | undefined) ||
+                ""
+              );
+
+            } else if (eventType === "run.failed" || eventType === "thread.run.failed") {
+              const errMsg = String(
+                ((json.last_error as Record<string, unknown> | undefined)?.message) ||
+                json.error ||
+                "运行失败"
+              );
+              sendEvent({ type: "error", message: `Hermes 运行失败: ${errMsg}` });
+
+            } else if (eventType === "run.cancelled" || eventType === "thread.run.cancelled") {
+              // Will be handled as stopped when stream ends
             }
-          } else if (eventType === "tool_call" || eventType === "response.tool_call") {
-            sendEvent({ type: "tool", content: JSON.stringify(json) });
-          } else if (
-            eventType === "response.output_text.done" ||
-            eventType === "message_stop"
-          ) {
-            // done signals
-          } else if (json.choices) {
-            // OpenAI-compatible format fallback
-            const delta = json.choices[0]?.delta?.content;
-            if (delta) {
-              assistantContent += delta;
-              sendEvent({ type: "delta", content: delta });
+          }
+
+          // ── Responses API events (fallback) ──
+          if (!useRunsApi) {
+            if (eventType === "response.output_text.delta") {
+              const delta = json.delta as string | undefined;
+              if (delta) {
+                assistantContent += delta;
+                sendEvent({ type: "delta", content: delta });
+              }
+            } else if (eventType === "response.completed" || eventType === "response.done") {
+              lastResponseId = String(
+                ((json.response as Record<string, unknown> | undefined)?.id as string | undefined) ||
+                json.id ||
+                ""
+              );
+            } else if (eventType === "response.thinking.delta") {
+              const thinking = json.delta as string | undefined;
+              if (thinking) {
+                sendEvent({ type: "thinking", content: thinking });
+              }
+            } else if (eventType === "tool_call" || eventType === "response.tool_call") {
+              // Legacy tool event format
+              sendEvent({
+                type: "tool_started",
+                callId: uuidv4(),
+                name: String(json.name || "工具调用"),
+                input: JSON.stringify(json),
+              });
+            } else if (
+              eventType === "response.output_text.done" ||
+              eventType === "message_stop"
+            ) {
+              // done signals — no action needed
+            } else if (json.choices) {
+              // OpenAI-compatible chat completion format fallback
+              const choices = json.choices as Array<{ delta?: { content?: string } }>;
+              const delta = choices[0]?.delta?.content;
+              if (delta) {
+                assistantContent += delta;
+                sendEvent({ type: "delta", content: delta });
+              }
             }
           }
         } catch {
@@ -297,7 +455,7 @@ router.post("/tongtianxiao/conversations/:id/stream", async (req: Request, res: 
     res.end();
   } catch (err: unknown) {
     if (err instanceof Error && err.name === "AbortError") {
-      // Client stopped the stream
+      // Client or stop button aborted the stream
       if (assistantContent) {
         await db.insert(hermesMessagesTable).values({
           conversationId,
@@ -308,36 +466,57 @@ router.post("/tongtianxiao/conversations/:id/stream", async (req: Request, res: 
       sendEvent({ type: "stopped" });
     } else {
       logger.error({ err }, "Hermes stream error");
-      sendEvent({ type: "error", message: `流式输出错误：${err instanceof Error ? err.message : String(err)}` });
+      sendEvent({
+        type: "error",
+        message: `流式输出错误：${err instanceof Error ? err.message : String(err)}`,
+      });
     }
     res.end();
   } finally {
     activeStreams.delete(conversationId);
+    activeRunIds.delete(conversationId);
   }
-
-  // Handle client disconnect
-  req.on("close", () => {
-    const ctrl = activeStreams.get(conversationId);
-    if (ctrl) {
-      ctrl.abort();
-      activeStreams.delete(conversationId);
-    }
-  });
 });
 
-// POST /tongtianxiao/conversations/:id/stop — stop an active stream
-router.post("/tongtianxiao/conversations/:id/stop", async (req: Request, res: Response): Promise<void> => {
-  const { id: conversationId } = req.params;
+// POST /tongtianxiao/conversations/:id/stop — stop an active stream + cancel server-side run
+router.post("/tongtianxiao/conversations/:id/stop", async (req: Request, res: ExpressResponse): Promise<void> => {
+  const conversationId = String(req.params.id);
+
+  // Cancel server-side run if we have a run_id
+  const runId = activeRunIds.get(conversationId);
+  if (runId) {
+    try {
+      const hc = await getHermesConfig();
+      if (hc) {
+        const cancelUrl = `${hc.endpoint_url.replace(/\/$/, "")}/v1/runs/${runId}/cancel`;
+        const cancelHeaders: Record<string, string> = { "Content-Type": "application/json" };
+        if (hc.auth_token) cancelHeaders["Authorization"] = `Bearer ${hc.auth_token}`;
+
+        const cancelResp = await fetch(cancelUrl, {
+          method: "POST",
+          headers: cancelHeaders,
+          body: JSON.stringify({}),
+        });
+        logger.info({ conversationId, runId, status: cancelResp.status }, "Hermes run cancel requested");
+      }
+    } catch (err) {
+      logger.warn({ err, conversationId, runId }, "Failed to cancel Hermes run");
+    }
+    activeRunIds.delete(conversationId);
+  }
+
+  // Also abort the local fetch stream
   const ctrl = activeStreams.get(conversationId);
   if (ctrl) {
     ctrl.abort();
     activeStreams.delete(conversationId);
   }
-  res.json({ ok: true });
+
+  res.json({ ok: true, runId: runId || null });
 });
 
 // GET /tongtianxiao/check — check if Hermes is configured and enabled
-router.get("/tongtianxiao/check", async (_req: Request, res: Response): Promise<void> => {
+router.get("/tongtianxiao/check", async (_req: Request, res: ExpressResponse): Promise<void> => {
   const hc = await getHermesConfig();
   res.json({ configured: !!hc, enabled: hc?.enabled ?? false });
 });

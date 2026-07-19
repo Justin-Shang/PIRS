@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useRef } from 'react';
 import { useLocation } from 'wouter';
 import { 
   useStartResearch, 
@@ -7,9 +7,18 @@ import {
   getGetResearchQueryKey,
   ResearchReport
 } from '@workspace/api-client-react';
-import { FileText, Loader2, Play, AlertCircle, RefreshCw, BarChart, FileJson } from 'lucide-react';
+import { FileText, Loader2, Play, AlertCircle, RefreshCw, BarChart, FileJson, ChevronRight, ChevronLeft, MessageSquare, TrendingUp, Clock, ShieldAlert, Target } from 'lucide-react';
 import { formatMultiplier, formatPercent } from '@/lib/format';
 import { LineChart, Line, BarChart as ReBarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer } from 'recharts';
+import { AIChatPanel, type AIChatPanelHandle } from '@/components/chat/AIChatPanel';
+
+// Quick prompts that link to the research report content
+const RESEARCH_PROMPTS = [
+  { icon: TrendingUp, label: '买入时机', prompt: '结合这份深度研究报告，请评估当前的买入时机是否合适？从估值、基本面趋势和催化剂角度分析。' },
+  { icon: Target, label: '目标价位', prompt: '基于这份研究报告的财务数据和估值分析，请给出合理的目标价区间和估值依据。' },
+  { icon: ShieldAlert, label: '核心风险', prompt: '这份研究报告揭示了哪些核心投资风险？请重点分析行业竞争、财务健康和宏观因素。' },
+  { icon: Clock, label: '持仓周期', prompt: '根据这份报告的分析，适合什么样的持仓周期？是短线、中线还是长线配置？理由是什么？' },
+];
 
 export default function Research() {
   const [location] = useLocation();
@@ -20,12 +29,15 @@ export default function Research() {
   const [code, setCode] = useState(initialCode);
   const [question, setQuestion] = useState('Deep dive into recent financials and competitive landscape');
   const [activeReportId, setActiveReportId] = useState<string | null>(initialId || null);
+  const [chatOpen, setChatOpen] = useState(true);
+
+  const chatPanelRef = useRef<AIChatPanelHandle>(null);
 
   const startMutation = useStartResearch();
   const { data: historyList, refetch: refetchHistory } = useListResearch();
   
   // Use polling if report is active and not done
-  const { data: activeReport, refetch: refetchReport } = useGetResearch(activeReportId || '', {
+  const { data: activeReport } = useGetResearch(activeReportId || '', {
     query: {
       queryKey: getGetResearchQueryKey(activeReportId || ''),
       enabled: !!activeReportId,
@@ -54,11 +66,24 @@ export default function Research() {
     }
   };
 
+  // Derive chat stock context from the active report
+  const selectedStock = activeReport && activeReport.status === 'done'
+    ? { code: activeReport.code, name: activeReport.stock_name || activeReport.code }
+    : null;
+
+  const handleResearchPrompt = (prompt: string) => {
+    if (!chatOpen) setChatOpen(true);
+    // Small delay to let panel open first if it was closed
+    setTimeout(() => {
+      chatPanelRef.current?.sendMessage(prompt);
+    }, 50);
+  };
+
   return (
-    <div className="flex h-[calc(100vh-3rem)] max-w-[1600px] mx-auto overflow-hidden gap-6">
+    <div className="flex h-[calc(100vh-3rem)] max-w-[1800px] mx-auto overflow-hidden gap-0">
       {/* Left Sidebar: History & Input */}
-      <div className="w-[350px] flex flex-col gap-6 shrink-0 border-r border-border pr-6 pb-6 overflow-y-auto">
-        <div>
+      <div className="w-[320px] flex flex-col gap-5 shrink-0 border-r border-border px-5 pb-6 overflow-y-auto">
+        <div className="pt-5">
           <h1 className="text-2xl font-bold font-mono tracking-tight uppercase">Deep Research</h1>
           <p className="text-muted-foreground mt-1 text-sm">AI-Driven Fundamental Analysis</p>
         </div>
@@ -96,7 +121,7 @@ export default function Research() {
           <h2 className="font-mono text-xs uppercase text-muted-foreground mb-3 flex items-center gap-2">
             <FileText className="w-4 h-4" /> Research History
           </h2>
-          <div className="flex-1 overflow-y-auto space-y-2 pr-2">
+          <div className="flex-1 overflow-y-auto space-y-2 pr-1">
             {historyList?.map(item => (
               <button
                 key={item.id}
@@ -120,27 +145,60 @@ export default function Research() {
         </div>
       </div>
 
-      {/* Right Content: Report Viewer */}
-      <div className="flex-1 flex flex-col min-w-0 bg-card border border-border overflow-hidden relative">
+      {/* Center: Report Viewer */}
+      <div className="flex-1 flex flex-col min-w-0 bg-card border-r border-border overflow-hidden relative">
         {activeReportId ? (
           !activeReport ? (
             <div className="flex-1 flex items-center justify-center font-mono text-muted-foreground animate-pulse">
               LOADING REPORT...
             </div>
           ) : (
-            <ReportViewer report={activeReport} />
+            <ReportViewer
+              report={activeReport}
+              onResearchPrompt={activeReport.status === 'done' ? handleResearchPrompt : undefined}
+            />
           )
         ) : (
           <div className="flex-1 flex items-center justify-center font-mono text-muted-foreground/50">
             SELECT A REPORT FROM HISTORY OR INITIATE NEW ANALYSIS
           </div>
         )}
+
+        {/* Chat toggle button (anchored to right edge of report) */}
+        <button
+          onClick={() => setChatOpen(o => !o)}
+          className="absolute top-1/2 -translate-y-1/2 right-0 z-10 flex flex-col items-center gap-1 py-3 px-1 bg-card border border-border border-r-0 text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors"
+          title={chatOpen ? '收起 AI 对话' : '展开 AI 对话'}
+        >
+          {chatOpen ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
+          <MessageSquare className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+      {/* Right: AI Chat Panel (collapsible) */}
+      <div
+        className={`flex-shrink-0 flex flex-col overflow-hidden transition-all duration-300 ${
+          chatOpen ? 'w-[360px]' : 'w-0'
+        }`}
+      >
+        {chatOpen && (
+          <AIChatPanel
+            ref={chatPanelRef}
+            selectedStock={selectedStock}
+            apiBase=""
+          />
+        )}
       </div>
     </div>
   );
 }
 
-function ReportViewer({ report }: { report: ResearchReport }) {
+interface ReportViewerProps {
+  report: ResearchReport;
+  onResearchPrompt?: (prompt: string) => void;
+}
+
+function ReportViewer({ report, onResearchPrompt }: ReportViewerProps) {
   if (report.status === 'queued' || report.status === 'running') {
     return (
       <div className="flex-1 flex flex-col items-center justify-center space-y-6 text-primary">
@@ -185,6 +243,23 @@ function ReportViewer({ report }: { report: ResearchReport }) {
         {report.summary && (
           <div className="mt-4 text-base leading-relaxed text-foreground/90">
             {report.summary}
+          </div>
+        )}
+
+        {/* Research-linked quick prompts */}
+        {onResearchPrompt && (
+          <div className="mt-4 flex flex-wrap gap-2">
+            <span className="text-[10px] font-mono text-muted-foreground uppercase self-center mr-1">快问：</span>
+            {RESEARCH_PROMPTS.map((rp) => (
+              <button
+                key={rp.label}
+                onClick={() => onResearchPrompt(rp.prompt)}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 border border-border bg-background hover:border-primary/50 hover:bg-primary/5 transition-colors text-xs font-mono text-muted-foreground hover:text-foreground"
+              >
+                <rp.icon className="w-3 h-3 text-primary flex-shrink-0" />
+                {rp.label}
+              </button>
+            ))}
           </div>
         )}
       </div>

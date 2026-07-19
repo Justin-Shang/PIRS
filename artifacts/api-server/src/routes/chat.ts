@@ -2,22 +2,10 @@ import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
 import { settingsTable, stocksTable, stockMetricsTable, chatSessionsTable } from "@workspace/db";
 import { eq, desc } from "drizzle-orm";
-import axios from "axios";
+import { v4 as uuidv4 } from "uuid";
 import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
-
-interface LlmModelConfig {
-  id: string;
-  label: string;
-  provider: string;
-  model_name: string;
-  api_key: string;
-  api_base_url?: string | null;
-  temperature: number;
-  max_tokens: number;
-  task_bindings: string[];
-}
 
 interface ChatMessage {
   role: "user" | "assistant" | "system";
@@ -30,26 +18,36 @@ interface StoredMessage {
   content: string;
 }
 
-async function getModelForTask(task: string): Promise<LlmModelConfig | null> {
-  const [settings] = await db.select().from(settingsTable).where(eq(settingsTable.id, "default"));
-  if (!settings) return null;
-  const models = (settings.llmModels as LlmModelConfig[]) || [];
-  const taskModel = models.find((m) => m.task_bindings.includes(task));
-  if (taskModel) return taskModel;
-  const defaultModel = models.find((m) => m.task_bindings.includes("default"));
-  if (defaultModel) return defaultModel;
-  return models[0] || null;
+interface HermesConfig {
+  enabled: boolean;
+  endpoint_url: string;
+  auth_token: string;
+  timeout_ms: number;
+  model_name: string;
 }
 
-function getBaseUrl(model: LlmModelConfig): string {
-  if (model.api_base_url) return model.api_base_url;
-  const providerMap: Record<string, string> = {
-    deepseek: "https://api.deepseek.com/v1",
-    openai: "https://api.openai.com/v1",
-    anthropic: "https://api.anthropic.com/v1",
-    "openai-compatible": "https://api.openai.com/v1",
+async function getHermesConfig(): Promise<HermesConfig | null> {
+  const [s] = await db.select().from(settingsTable).where(eq(settingsTable.id, "default"));
+  if (!s) return null;
+  const hc = (s.hermesConfig as Record<string, unknown>) || {};
+  if (!hc.enabled || !hc.endpoint_url) return null;
+  return {
+    enabled: (hc.enabled as boolean) ?? false,
+    endpoint_url: (hc.endpoint_url as string) ?? "",
+    auth_token: (hc.auth_token as string) ?? "",
+    timeout_ms: (hc.timeout_ms as number) ?? 30000,
+    model_name: (hc.model_name as string) || "hermes",
   };
-  return providerMap[model.provider.toLowerCase()] || "https://api.deepseek.com/v1";
+}
+
+function buildHermesHeaders(hc: HermesConfig): Record<string, string> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Accept: "text/event-stream",
+    "Idempotency-Key": uuidv4(),
+  };
+  if (hc.auth_token) headers["Authorization"] = `Bearer ${hc.auth_token}`;
+  return headers;
 }
 
 async function getStockContext(code: string): Promise<string> {
@@ -89,7 +87,7 @@ async function getStockContext(code: string): Promise<string> {
   return parts.join("\n");
 }
 
-// POST /chat — SSE streaming chat
+// POST /chat — SSE streaming chat via Hermes
 router.post("/chat", async (req, res): Promise<void> => {
   const { messages, stock_code, metric_context } = req.body as {
     messages: ChatMessage[];
@@ -102,9 +100,8 @@ router.post("/chat", async (req, res): Promise<void> => {
     return;
   }
 
-  // Check LLM config
-  const model = await getModelForTask("chat");
-  if (!model) {
+  const hc = await getHermesConfig();
+  if (!hc) {
     res.status(200).json({ error: "no_llm_configured" });
     return;
   }
@@ -117,107 +114,120 @@ router.post("/chat", async (req, res): Promise<void> => {
   res.flushHeaders();
 
   const sendEvent = (data: object) => {
-    res.write(`data: ${JSON.stringify(data)}\n\n`);
+    try { res.write(`data: ${JSON.stringify(data)}\n\n`); } catch { /* client gone */ }
   };
 
+  const abortController = new AbortController();
+  const fetchSignal = AbortSignal.any([abortController.signal, AbortSignal.timeout(hc.timeout_ms)]);
+  req.on("close", () => abortController.abort());
+
+  const heartbeat = setInterval(() => {
+    try { res.write(": keep-alive\n\n"); } catch { /* ignore */ }
+  }, 15_000);
+
   try {
-    // Build system prompt
+    // Build system prompt with stock context
     let systemPrompt = `你是一个专业的A股投资研究助手，具备财务分析、估值、行业研究等能力。请用中文回答，分析时要有数据支撑，逻辑清晰，直接给出有价值的判断，避免空话套话。`;
 
     if (stock_code) {
       const stockCtx = await getStockContext(stock_code);
-      if (stockCtx) {
-        systemPrompt += `\n\n当前分析标的：\n${stockCtx}`;
-      }
+      if (stockCtx) systemPrompt += `\n\n当前分析标的：\n${stockCtx}`;
     }
-
     if (metric_context) {
       systemPrompt += `\n\n用户关注的具体指标：${metric_context}`;
     }
 
-    const llmMessages: ChatMessage[] = [
+    const inputMessages: ChatMessage[] = [
       { role: "system", content: systemPrompt },
       ...messages,
     ];
 
-    const baseUrl = getBaseUrl(model);
+    const baseUrl = hc.endpoint_url.replace(/\/$/, "");
+    // Try Runs API first, fall back to Responses API
+    const runsUrl = `${baseUrl}/v1/runs`;
+    const responsesUrl = `${baseUrl}/v1/responses`;
+    const body = JSON.stringify({ model: hc.model_name, input: inputMessages, stream: true });
 
-    const response = await axios.post(
-      `${baseUrl}/chat/completions`,
-      {
-        model: model.model_name,
-        messages: llmMessages,
-        temperature: model.temperature,
-        max_tokens: model.max_tokens,
-        stream: true,
-      },
-      {
-        headers: {
-          Authorization: `Bearer ${model.api_key}`,
-          "Content-Type": "application/json",
-          Accept: "text/event-stream",
-        },
-        responseType: "stream",
-        timeout: 120000,
+    let upstream: globalThis.Response;
+    try {
+      const first = await fetch(runsUrl, { method: "POST", headers: buildHermesHeaders(hc), body, signal: fetchSignal });
+      if (first.status === 404 || first.status === 405 || first.status === 501) {
+        upstream = await fetch(responsesUrl, { method: "POST", headers: buildHermesHeaders(hc), body, signal: fetchSignal });
+      } else {
+        upstream = first;
       }
-    );
+    } catch {
+      upstream = await fetch(responsesUrl, { method: "POST", headers: buildHermesHeaders(hc), body, signal: fetchSignal });
+    }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const stream = response.data as any as import("stream").Readable;
+    if (!upstream.ok) {
+      const errText = await upstream.text();
+      sendEvent({ type: "error", message: `Hermes 返回错误 ${upstream.status}: ${errText}` });
+      clearInterval(heartbeat);
+      res.end();
+      return;
+    }
+
+    const reader = upstream.body?.getReader();
+    if (!reader) {
+      sendEvent({ type: "error", message: "No response body from Hermes" });
+      clearInterval(heartbeat);
+      res.end();
+      return;
+    }
+
+    const decoder = new TextDecoder();
     let buffer = "";
 
-    stream.on("data", (chunk: Buffer) => {
-      buffer += chunk.toString("utf8");
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split("\n");
       buffer = lines.pop() || "";
 
       for (const line of lines) {
         const trimmed = line.trim();
-        if (!trimmed || trimmed === "data: [DONE]") continue;
+        if (!trimmed || trimmed.startsWith(":") || trimmed === "data: [DONE]") continue;
         if (!trimmed.startsWith("data: ")) continue;
-
         try {
-          const json = JSON.parse(trimmed.slice(6));
-          const delta = json.choices?.[0]?.delta?.content;
-          if (delta) {
-            sendEvent({ type: "delta", content: delta });
+          const ev = JSON.parse(trimmed.slice(6)) as Record<string, unknown>;
+          // OpenAI Responses API format
+          if (ev.type === "response.output_text.delta") {
+            sendEvent({ type: "delta", content: ev.delta as string });
+          } else if (ev.type === "response.completed" || ev.type === "response.done") {
+            sendEvent({ type: "done" });
           }
-        } catch {
-          // skip malformed chunks
-        }
+          // OpenAI Chat Completions format
+          else if (ev.choices) {
+            const choices = ev.choices as Array<{ delta?: { content?: string }; finish_reason?: string }>;
+            const delta = choices[0]?.delta?.content;
+            if (delta) sendEvent({ type: "delta", content: delta });
+            if (choices[0]?.finish_reason === "stop") sendEvent({ type: "done" });
+          }
+        } catch { /* skip malformed */ }
       }
-    });
-
-    stream.on("end", () => {
-      sendEvent({ type: "done" });
-      res.end();
-    });
-
-    stream.on("error", (err: Error) => {
-      logger.error({ err }, "LLM stream error");
-      sendEvent({ type: "error", message: `流式输出错误：${err.message}` });
-      res.end();
-    });
-
-    // Handle client disconnect
-    req.on("close", () => {
-      stream.destroy();
-    });
-  } catch (err) {
-    logger.error({ err }, "Chat endpoint error");
-    let message = "LLM 调用失败，请检查配置。";
-    if (axios.isAxiosError(err)) {
-      message = `LLM 调用失败：${err.response?.data?.error?.message || err.message}`;
     }
-    sendEvent({ type: "error", message });
+
+    sendEvent({ type: "done" });
     res.end();
+  } catch (err: unknown) {
+    if (err instanceof Error && err.name === "AbortError") {
+      sendEvent({ type: "done" });
+    } else {
+      logger.error({ err }, "Chat/Hermes stream error");
+      sendEvent({ type: "error", message: `流式输出错误：${err instanceof Error ? err.message : String(err)}` });
+    }
+    res.end();
+  } finally {
+    clearInterval(heartbeat);
   }
 });
 
-// GET /chat/check — check if LLM is configured for chat
+// GET /chat/check — check if Hermes is configured
 router.get("/chat/check", async (_req, res): Promise<void> => {
-  const model = await getModelForTask("chat");
-  res.json({ configured: !!model, model_label: model?.label || null });
+  const hc = await getHermesConfig();
+  res.json({ configured: !!hc, model_label: hc?.model_name || null });
 });
 
 // GET /chat/sessions — list all chat sessions ordered by most recent

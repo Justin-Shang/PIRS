@@ -6,6 +6,10 @@ export const hermesConversationsTable = pgTable("hermes_conversations", {
   hermesSessionKey: text("hermes_session_key").notNull(),
   lastResponseId: text("last_response_id"),
   status: text("status").notNull().default("active"),
+  // Optional link to a research report for context injection
+  reportId: text("report_id"),
+  stockCode: text("stock_code"),
+  stockName: text("stock_name"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

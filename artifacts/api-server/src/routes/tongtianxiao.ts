@@ -1,6 +1,11 @@
 import { Router, type IRouter, type Request, type Response as ExpressResponse } from "express";
 import { db } from "@workspace/db";
-import { settingsTable, hermesConversationsTable, hermesMessagesTable } from "@workspace/db";
+import {
+  settingsTable,
+  hermesConversationsTable,
+  hermesMessagesTable,
+  researchReportsTable,
+} from "@workspace/db";
 import { eq, asc, desc } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 import { logger } from "../lib/logger";
@@ -51,6 +56,81 @@ function buildHermesHeaders(hc: HermesConfig, sessionKey: string): Record<string
   return headers;
 }
 
+/**
+ * Build a context block from a research report to inject into Hermes as a system message.
+ */
+async function buildReportContext(reportId: string): Promise<string | null> {
+  const [report] = await db
+    .select()
+    .from(researchReportsTable)
+    .where(eq(researchReportsTable.id, reportId));
+
+  if (!report) return null;
+
+  const parts: string[] = [];
+  parts.push(`# 研究报告上下文`);
+  parts.push(`**股票：** ${report.stockName}（${report.code}）`);
+  parts.push(`**问题：** ${report.question}`);
+
+  if (report.summary) {
+    parts.push(`\n## 摘要\n${report.summary}`);
+  }
+
+  if (report.financials) {
+    parts.push(`\n## 财务数据\n${JSON.stringify(report.financials, null, 2)}`);
+  }
+
+  if (report.valuation) {
+    parts.push(`\n## 估值数据\n${JSON.stringify(report.valuation, null, 2)}`);
+  }
+
+  if (report.mdaAnalysis) {
+    parts.push(`\n## 管理层讨论与分析\n${report.mdaAnalysis}`);
+  }
+
+  if (report.industryAnalysis) {
+    parts.push(`\n## 行业分析\n${report.industryAnalysis}`);
+  }
+
+  if (report.competitionAnalysis) {
+    parts.push(`\n## 竞争分析\n${report.competitionAnalysis}`);
+  }
+
+  if (report.markdownReport) {
+    // Use the full markdown report if available (may be long; truncate at 8000 chars to stay within context)
+    const truncated = report.markdownReport.length > 8000
+      ? report.markdownReport.slice(0, 8000) + "\n\n[报告内容已截断]"
+      : report.markdownReport;
+    parts.push(`\n## 完整研究报告\n${truncated}`);
+  }
+
+  parts.push(`\n---\n以上是用户在对话中关联的研究报告。请基于上述数据和分析回答用户的问题。`);
+
+  return parts.join("\n");
+}
+
+// GET /tongtianxiao/reports — list completed research reports for picker
+router.get("/tongtianxiao/reports", async (_req: Request, res: ExpressResponse): Promise<void> => {
+  try {
+    const reports = await db
+      .select({
+        id: researchReportsTable.id,
+        code: researchReportsTable.code,
+        stockName: researchReportsTable.stockName,
+        question: researchReportsTable.question,
+        status: researchReportsTable.status,
+        createdAt: researchReportsTable.createdAt,
+      })
+      .from(researchReportsTable)
+      .where(eq(researchReportsTable.status, "completed"))
+      .orderBy(desc(researchReportsTable.createdAt));
+    res.json(reports);
+  } catch (err) {
+    logger.error({ err }, "Failed to list reports");
+    res.status(500).json({ error: "Failed to list reports" });
+  }
+});
+
 // POST /tongtianxiao/conversations — create a new conversation
 router.post("/tongtianxiao/conversations", async (req: Request, res: ExpressResponse): Promise<void> => {
   try {
@@ -60,13 +140,51 @@ router.post("/tongtianxiao/conversations", async (req: Request, res: ExpressResp
     const tenantId = hc?.tenant_id || "default";
     const hermesSessionKey = buildSessionKey(tenantId, userId, conversationId);
     const title = (req.body?.title as string) || "新对话";
+    const reportId = (req.body?.reportId as string) || null;
+
+    // If a reportId is given, fetch its stock info to enrich the conversation
+    let stockCode: string | null = null;
+    let stockName: string | null = null;
+    let resolvedTitle = title;
+
+    if (reportId) {
+      const [report] = await db
+        .select({
+          code: researchReportsTable.code,
+          stockName: researchReportsTable.stockName,
+          question: researchReportsTable.question,
+        })
+        .from(researchReportsTable)
+        .where(eq(researchReportsTable.id, reportId));
+
+      if (report) {
+        stockCode = report.code;
+        stockName = report.stockName;
+        if (title === "新对话") {
+          resolvedTitle = `${report.stockName} · ${report.question}`.slice(0, 50);
+        }
+      }
+    }
 
     const [conv] = await db
       .insert(hermesConversationsTable)
-      .values({ id: conversationId, title, hermesSessionKey })
+      .values({
+        id: conversationId,
+        title: resolvedTitle,
+        hermesSessionKey,
+        reportId,
+        stockCode,
+        stockName,
+      })
       .returning();
 
-    res.status(201).json({ conversationId: conv.id, title: conv.title });
+    res.status(201).json({
+      conversationId: conv.id,
+      title: conv.title,
+      reportId: conv.reportId,
+      stockCode: conv.stockCode,
+      stockName: conv.stockName,
+    });
   } catch (err) {
     logger.error({ err }, "Failed to create conversation");
     res.status(500).json({ error: "Failed to create conversation" });
@@ -81,6 +199,9 @@ router.get("/tongtianxiao/conversations", async (_req: Request, res: ExpressResp
         id: hermesConversationsTable.id,
         title: hermesConversationsTable.title,
         status: hermesConversationsTable.status,
+        reportId: hermesConversationsTable.reportId,
+        stockCode: hermesConversationsTable.stockCode,
+        stockName: hermesConversationsTable.stockName,
         createdAt: hermesConversationsTable.createdAt,
         updatedAt: hermesConversationsTable.updatedAt,
       })
@@ -90,6 +211,25 @@ router.get("/tongtianxiao/conversations", async (_req: Request, res: ExpressResp
   } catch (err) {
     logger.error({ err }, "Failed to list conversations");
     res.status(500).json({ error: "Failed to list conversations" });
+  }
+});
+
+// GET /tongtianxiao/conversations/:id — get single conversation (for report banner)
+router.get("/tongtianxiao/conversations/:id", async (req: Request, res: ExpressResponse): Promise<void> => {
+  const id = String(req.params.id);
+  try {
+    const [conv] = await db
+      .select()
+      .from(hermesConversationsTable)
+      .where(eq(hermesConversationsTable.id, id));
+    if (!conv) {
+      res.status(404).json({ error: "Conversation not found" });
+      return;
+    }
+    res.json(conv);
+  } catch (err) {
+    logger.error({ err }, "Failed to get conversation");
+    res.status(500).json({ error: "Failed to get conversation" });
   }
 });
 
@@ -125,7 +265,7 @@ router.post("/tongtianxiao/conversations/:id/stream", async (req: Request, res: 
     return;
   }
 
-  // Fetch conversation to get session key
+  // Fetch conversation to get session key and report association
   const [conv] = await db
     .select()
     .from(hermesConversationsTable)
@@ -175,17 +315,29 @@ router.post("/tongtianxiao/conversations/:id/stream", async (req: Request, res: 
   const abortController = new AbortController();
   activeStreams.set(conversationId, abortController);
 
-  // Fetch load history for context
+  // Fetch message history for context
   const history = await db
     .select()
     .from(hermesMessagesTable)
     .where(eq(hermesMessagesTable.conversationId, conversationId))
     .orderBy(asc(hermesMessagesTable.createdAt));
 
-  const inputMessages = history.map((m) => ({
+  const inputMessages: Array<{ role: "user" | "assistant" | "system"; content: string }> = history.map((m) => ({
     role: m.role as "user" | "assistant",
     content: m.content,
   }));
+
+  // If this conversation is linked to a research report, inject context as a system message
+  // at the top (only on the first user turn, i.e. when there's exactly 1 user message in history)
+  const userMessages = history.filter((m) => m.role === "user");
+  if (conv.reportId && userMessages.length === 1) {
+    const reportContext = await buildReportContext(conv.reportId);
+    if (reportContext) {
+      // Prepend as system message for Runs/Responses API
+      inputMessages.unshift({ role: "system", content: reportContext });
+      logger.info({ conversationId, reportId: conv.reportId }, "Injected research report context into Hermes request");
+    }
+  }
 
   // Try Runs API first, fall back to Responses API
   const baseUrl = hc.endpoint_url.replace(/\/$/, "");

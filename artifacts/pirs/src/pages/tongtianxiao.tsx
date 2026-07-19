@@ -3,6 +3,7 @@ import { Link } from 'wouter';
 import {
   Bot, Plus, Send, Square, MessageSquare, Loader2,
   ChevronDown, ChevronRight, Wrench, CheckCircle2, Clock,
+  FileText, X, Search, ExternalLink,
 } from 'lucide-react';
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -22,8 +23,20 @@ interface Conversation {
   id: string;
   title: string;
   status: string;
+  reportId?: string | null;
+  stockCode?: string | null;
+  stockName?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+interface ReportOption {
+  id: string;
+  code: string;
+  stockName: string;
+  question: string;
+  status: string;
+  createdAt: string;
 }
 
 interface ToolCall {
@@ -41,6 +54,99 @@ interface Message {
   content: string;
   streaming?: boolean;
   toolCalls?: ToolCall[];
+}
+
+// ── Report picker modal ──
+function ReportPickerModal({
+  reports,
+  onSelect,
+  onClose,
+}: {
+  reports: ReportOption[];
+  onSelect: (report: ReportOption | null) => void;
+  onClose: () => void;
+}) {
+  const [query, setQuery] = useState('');
+  const filtered = reports.filter(r =>
+    !query ||
+    r.stockName.includes(query) ||
+    r.code.includes(query) ||
+    r.question.includes(query)
+  );
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
+      <div
+        className="bg-card border border-border w-full max-w-lg mx-4 flex flex-col shadow-xl"
+        style={{ maxHeight: '80vh' }}
+        onClick={e => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+          <span className="font-mono font-bold text-sm uppercase text-foreground flex items-center gap-2">
+            <FileText className="w-4 h-4 text-primary" /> 关联研究报告
+          </span>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Search */}
+        <div className="px-4 py-3 border-b border-border">
+          <div className="flex items-center gap-2 border border-border bg-background px-3 py-2">
+            <Search className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+            <input
+              autoFocus
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+              placeholder="搜索股票名称、代码或问题…"
+              className="flex-1 bg-transparent font-mono text-xs text-foreground placeholder:text-muted-foreground/50 focus:outline-none"
+            />
+          </div>
+        </div>
+
+        {/* Report list */}
+        <div className="flex-1 overflow-y-auto divide-y divide-border/50">
+          {/* No report option */}
+          <button
+            onClick={() => onSelect(null)}
+            className="w-full text-left px-4 py-3 hover:bg-muted/40 transition-colors"
+          >
+            <div className="font-mono text-xs text-muted-foreground italic">不关联报告，直接对话</div>
+          </button>
+
+          {filtered.length === 0 ? (
+            <div className="px-4 py-8 text-center font-mono text-xs text-muted-foreground">
+              {reports.length === 0 ? '暂无已完成的研究报告' : '没有匹配的报告'}
+            </div>
+          ) : (
+            filtered.map(r => (
+              <button
+                key={r.id}
+                onClick={() => onSelect(r)}
+                className="w-full text-left px-4 py-3 hover:bg-muted/40 transition-colors"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="shrink-0 mt-0.5">
+                    <span className="inline-block px-1.5 py-0.5 border border-primary/40 text-primary font-mono text-[10px] font-bold">
+                      {r.code}
+                    </span>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="font-mono text-xs font-semibold text-foreground">{r.stockName}</div>
+                    <div className="font-mono text-[11px] text-muted-foreground mt-0.5 truncate">{r.question}</div>
+                    <div className="font-mono text-[10px] text-muted-foreground/50 mt-1">
+                      {new Date(r.createdAt).toLocaleDateString('zh-CN')}
+                    </div>
+                  </div>
+                </div>
+              </button>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 // ── Tool call collapsible card ──
@@ -107,11 +213,15 @@ export default function TongtianxiaoPage() {
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [activeConv, setActiveConv] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
   const [loadingConvs, setLoadingConvs] = useState(true);
   const [loadingMsgs, setLoadingMsgs] = useState(false);
+  const [showReportPicker, setShowReportPicker] = useState(false);
+  const [availableReports, setAvailableReports] = useState<ReportOption[]>([]);
+  const [loadingReports, setLoadingReports] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const readerRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null);
 
@@ -139,12 +249,26 @@ export default function TongtianxiaoPage() {
 
   // Load messages when active conversation changes
   useEffect(() => {
-    if (!activeId) { setMessages([]); return; }
+    if (!activeId) {
+      setMessages([]);
+      setActiveConv(null);
+      return;
+    }
     setLoadingMsgs(true);
-    apiFetch(`/tongtianxiao/conversations/${activeId}/messages`)
-      .then(r => r.json())
-      .then((data: Message[]) => setMessages(data))
-      .catch(() => setMessages([]))
+
+    // Load messages and conversation detail in parallel
+    Promise.all([
+      apiFetch(`/tongtianxiao/conversations/${activeId}/messages`).then(r => r.json()),
+      apiFetch(`/tongtianxiao/conversations/${activeId}`).then(r => r.json()),
+    ])
+      .then(([msgs, conv]) => {
+        setMessages(Array.isArray(msgs) ? msgs : []);
+        setActiveConv(conv as Conversation);
+      })
+      .catch(() => {
+        setMessages([]);
+        setActiveConv(null);
+      })
       .finally(() => setLoadingMsgs(false));
   }, [activeId]);
 
@@ -153,16 +277,45 @@ export default function TongtianxiaoPage() {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  const handleNewConversation = async () => {
+  // Load available reports when picker is opened
+  const openReportPicker = async () => {
+    setShowReportPicker(true);
+    if (availableReports.length === 0) {
+      setLoadingReports(true);
+      try {
+        const r = await apiFetch('/tongtianxiao/reports');
+        const data = await r.json();
+        setAvailableReports(Array.isArray(data) ? data : []);
+      } catch {
+        setAvailableReports([]);
+      } finally {
+        setLoadingReports(false);
+      }
+    }
+  };
+
+  const handleNewConversation = async (reportId?: string) => {
     try {
-      const r = await apiFetch('/tongtianxiao/conversations', { method: 'POST', body: JSON.stringify({}) });
-      const data: { conversationId: string; title: string } = await r.json();
+      const body: Record<string, string> = {};
+      if (reportId) body.reportId = reportId;
+      const r = await apiFetch('/tongtianxiao/conversations', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+      const data: Conversation & { conversationId: string } = await r.json();
+      const convId = data.conversationId || data.id;
       await loadConversations();
-      setActiveId(data.conversationId);
+      setActiveId(convId);
+      setActiveConv({ ...data, id: convId });
       setMessages([]);
     } catch (err) {
       console.error('Failed to create conversation', err);
     }
+  };
+
+  const handleReportSelected = async (report: ReportOption | null) => {
+    setShowReportPicker(false);
+    await handleNewConversation(report?.id);
   };
 
   const handleStop = async () => {
@@ -213,9 +366,10 @@ export default function TongtianxiaoPage() {
     if (!convId) {
       try {
         const r = await apiFetch('/tongtianxiao/conversations', { method: 'POST', body: JSON.stringify({}) });
-        const data: { conversationId: string; title: string } = await r.json();
-        convId = data.conversationId;
+        const data: Conversation & { conversationId: string } = await r.json();
+        convId = data.conversationId || data.id;
         setActiveId(convId);
+        setActiveConv({ ...data, id: convId! });
         await loadConversations();
       } catch {
         return;
@@ -405,6 +559,15 @@ export default function TongtianxiaoPage() {
 
   return (
     <div className="flex h-full -m-6 overflow-hidden">
+      {/* ── Report picker modal ── */}
+      {showReportPicker && (
+        <ReportPickerModal
+          reports={loadingReports ? [] : availableReports}
+          onSelect={handleReportSelected}
+          onClose={() => setShowReportPicker(false)}
+        />
+      )}
+
       {/* ── Left sidebar: conversation list ── */}
       <div className="w-64 border-r border-border bg-card flex flex-col shrink-0">
         <div className="p-4 border-b border-border flex items-center justify-between">
@@ -412,9 +575,9 @@ export default function TongtianxiaoPage() {
             <Bot className="w-3.5 h-3.5" /> AI 对话
           </span>
           <button
-            onClick={handleNewConversation}
+            onClick={openReportPicker}
             className="flex items-center gap-1 px-2 py-1 border border-primary text-primary hover:bg-primary/10 font-mono text-xs uppercase transition-colors"
-            title="新建会话"
+            title="新建会话（可关联报告）"
           >
             <Plus className="w-3 h-3" /> 新建
           </button>
@@ -442,8 +605,21 @@ export default function TongtianxiaoPage() {
               >
                 <div className="flex items-start gap-2">
                   <MessageSquare className="w-3 h-3 mt-0.5 shrink-0" />
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="font-mono text-xs truncate font-medium">{conv.title}</div>
+                    {/* Stock badge */}
+                    {conv.stockCode && (
+                      <div className="flex items-center gap-1 mt-1">
+                        <span className="inline-block px-1 border border-primary/40 text-primary font-mono text-[9px] font-bold leading-tight">
+                          {conv.stockCode}
+                        </span>
+                        {conv.stockName && (
+                          <span className="font-mono text-[10px] text-muted-foreground/70 truncate">
+                            {conv.stockName}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <div className="text-[10px] text-muted-foreground/60 mt-0.5 font-mono">
                       {new Date(conv.updatedAt).toLocaleDateString('zh-CN')}
                     </div>
@@ -467,7 +643,7 @@ export default function TongtianxiaoPage() {
               <p className="text-muted-foreground text-sm mt-1">选择左侧会话，或新建一个开始对话</p>
             </div>
             <button
-              onClick={handleNewConversation}
+              onClick={openReportPicker}
               className="flex items-center gap-2 px-5 py-2.5 border border-primary text-primary hover:bg-primary/10 font-mono text-sm uppercase transition-colors"
             >
               <Plus className="w-4 h-4" /> 新建会话
@@ -475,6 +651,28 @@ export default function TongtianxiaoPage() {
           </div>
         ) : (
           <>
+            {/* Report context banner */}
+            {activeConv?.reportId && (
+              <div className="border-b border-border bg-primary/5 px-4 py-2.5 flex items-center gap-3 shrink-0">
+                <FileText className="w-3.5 h-3.5 text-primary/70 shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <span className="font-mono text-xs text-muted-foreground">已关联研究报告 · </span>
+                  {activeConv.stockCode && (
+                    <span className="font-mono text-xs font-bold text-primary mr-1">{activeConv.stockCode}</span>
+                  )}
+                  {activeConv.stockName && (
+                    <span className="font-mono text-xs text-foreground">{activeConv.stockName}</span>
+                  )}
+                  <span className="font-mono text-xs text-muted-foreground"> · Agent 回答将基于报告数据</span>
+                </div>
+                <Link href={`/research/${activeConv.reportId}`}>
+                  <button className="flex items-center gap-1 text-primary hover:text-primary/70 transition-colors font-mono text-[10px] uppercase shrink-0">
+                    <ExternalLink className="w-3 h-3" /> 查看报告
+                  </button>
+                </Link>
+              </div>
+            )}
+
             {/* Message list */}
             <div className="flex-1 overflow-y-auto p-6 space-y-4">
               {loadingMsgs ? (
@@ -484,7 +682,11 @@ export default function TongtianxiaoPage() {
               ) : messages.length === 0 ? (
                 <div className="flex flex-col items-center justify-center h-full gap-3 text-center">
                   <Bot className="w-10 h-10 text-primary/30" />
-                  <p className="font-mono text-sm text-muted-foreground">发送消息开始对话</p>
+                  <p className="font-mono text-sm text-muted-foreground">
+                    {activeConv?.reportId
+                      ? `已关联 ${activeConv.stockName || activeConv.stockCode} 的研究报告，发送消息开始有数据支撑的对话`
+                      : '发送消息开始对话'}
+                  </p>
                 </div>
               ) : (
                 messages.map((msg, i) => (

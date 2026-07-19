@@ -5,8 +5,8 @@ import {
   Search, 
   BookOpen, 
   Network, 
-  User, 
-  Settings
+  Settings,
+  ScrollText,
 } from 'lucide-react';
 
 const NAV_ITEMS = [
@@ -15,7 +15,6 @@ const NAV_ITEMS = [
   { href: '/screen', label: 'Screening', icon: Search },
   { href: '/research', label: 'Deep Research', icon: BookOpen },
   { href: '/frameworks', label: 'Frameworks', icon: Network },
-  { href: '/profile', label: 'Profile', icon: User },
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
 
@@ -53,7 +52,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
           })}
         </div>
         
-        <div className="p-4 border-t border-border shrink-0">
+        <div className="p-4 border-t border-border shrink-0 space-y-2">
+          <Link
+            href="/activity"
+            className={`flex items-center gap-2 text-xs text-muted-foreground/50 hover:text-muted-foreground transition-colors ${location === '/activity' ? 'text-muted-foreground' : ''}`}
+          >
+            <ScrollText className="w-3 h-3" />
+            <span className="font-mono">活动日志</span>
+          </Link>
           <div className="flex items-center justify-between text-xs text-muted-foreground">
             <span className="font-mono">SYS: ONLINE</span>
             <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />

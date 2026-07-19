@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-import { useGetSettings, useUpdateSettings, useGenerateApiKey, useRevokeApiKey } from '@workspace/api-client-react';
-import { Key, Server, Clock, Plus, Trash2, Copy, Check, Brain, Edit2, Save, X, ChevronDown, ChevronUp } from 'lucide-react';
+import { useGetSettings, useUpdateSettings, useGenerateApiKey, useRevokeApiKey, useGetProfile, useUpdateProfile } from '@workspace/api-client-react';
+import { Key, Server, Clock, Plus, Trash2, Copy, Check, Brain, Save, X, UserCircle } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 
 // ─── types ────────────────────────────────────────────────────────────────────
@@ -308,11 +308,24 @@ function ModelEditor({
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
+const RISK_OPTIONS = [
+  { value: 'conservative', label: '保守型' },
+  { value: 'neutral',      label: '均衡型' },
+  { value: 'aggressive',   label: '激进型' },
+];
+const PERIOD_OPTIONS = [
+  { value: 'short',  label: '短期（< 3 个月）' },
+  { value: 'medium', label: '中期（3–12 个月）' },
+  { value: 'long',   label: '长期（> 1 年）' },
+];
+
 export default function SettingsPage() {
   const { data: settings, refetch } = useGetSettings();
   const updateMutation = useUpdateSettings();
   const generateMutation = useGenerateApiKey();
   const revokeMutation = useRevokeApiKey();
+  const { data: profile, refetch: refetchProfile } = useGetProfile();
+  const updateProfileMutation = useUpdateProfile();
   const { toast } = useToast();
 
   const [tushareToken, setTushareToken] = useState('');
@@ -320,6 +333,12 @@ export default function SettingsPage() {
   const [cronScreening, setCronScreening] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
+
+  // Analyst preferences
+  const [riskPref, setRiskPref] = useState('neutral');
+  const [holdingPeriod, setHoldingPeriod] = useState('medium');
+  const [bio, setBio] = useState('');
+  const [prefDirty, setPrefDirty] = useState(false);
 
   // LLM model editing state
   const [editingModel, setEditingModel] = useState<LlmModel | null>(null);
@@ -332,6 +351,26 @@ export default function SettingsPage() {
       setCronScreening(settings.cron_screening || '');
     }
   }, [settings]);
+
+  useEffect(() => {
+    if (profile) {
+      setRiskPref((profile.risk_preference as string) || 'neutral');
+      setHoldingPeriod((profile.holding_period as string) || 'medium');
+      setBio(profile.bio || '');
+      setPrefDirty(false);
+    }
+  }, [profile]);
+
+  const handleSavePreferences = async () => {
+    try {
+      await updateProfileMutation.mutateAsync({ data: { risk_preference: riskPref as any, holding_period: holdingPeriod as any, bio } });
+      setPrefDirty(false);
+      refetchProfile();
+      toast({ title: '偏好已保存' });
+    } catch {
+      toast({ title: '保存失败', variant: 'destructive' });
+    }
+  };
 
   const llmModels = (settings?.llm_models as unknown as LlmModel[]) || [];
   const apiKeys = (settings?.api_keys as unknown as ApiKeyEntry[]) || [];
@@ -474,6 +513,68 @@ export default function SettingsPage() {
         <p className="text-xs text-muted-foreground">
           可配置多个模型并按任务绑定。绑定"默认"的模型承接所有未特定绑定的任务；为 MD&A、行业分析等单独绑定可使用不同模型。
         </p>
+      </section>
+
+      {/* ── 分析师偏好 ───────────────────────────────── */}
+      <section className="border border-border bg-card p-6 space-y-5">
+        <div className="flex items-center justify-between">
+          <h2 className="font-mono text-sm uppercase font-bold flex items-center gap-2">
+            <UserCircle className="w-4 h-4 text-primary" /> 分析师偏好
+          </h2>
+          {prefDirty && (
+            <button
+              onClick={handleSavePreferences}
+              disabled={updateProfileMutation.isPending}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-primary text-primary-foreground font-mono font-bold text-xs uppercase hover:bg-primary/90 disabled:opacity-50"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {updateProfileMutation.isPending ? '保存中...' : '保存偏好'}
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-5 max-w-lg">
+          <div>
+            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">风险偏好</label>
+            <div className="flex flex-col gap-1.5">
+              {RISK_OPTIONS.map(o => (
+                <button
+                  key={o.value}
+                  onClick={() => { setRiskPref(o.value); setPrefDirty(true); }}
+                  className={`px-3 py-1.5 text-left font-mono text-xs border transition-colors ${riskPref === o.value ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:border-primary/40'}`}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">持仓周期</label>
+            <div className="flex flex-col gap-1.5">
+              {PERIOD_OPTIONS.map(o => (
+                <button
+                  key={o.value}
+                  onClick={() => { setHoldingPeriod(o.value); setPrefDirty(true); }}
+                  className={`px-3 py-1.5 text-left font-mono text-xs border transition-colors ${holdingPeriod === o.value ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:border-primary/40'}`}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="max-w-lg">
+          <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">投资纲领 / Bio</label>
+          <textarea
+            rows={3}
+            value={bio}
+            onChange={e => { setBio(e.target.value); setPrefDirty(true); }}
+            className="w-full bg-background border border-border px-3 py-2 font-sans text-sm focus:outline-none focus:border-primary resize-none"
+            placeholder="描述你的投资风格、行业偏好、关注点等，AI 研究时会参考此信息..."
+          />
+        </div>
+        <p className="text-xs text-muted-foreground">AI 在生成研究报告时会参考这些偏好，调整分析侧重点。</p>
       </section>
 
       {/* ── 数据源配置 ────────────────────────────────── */}

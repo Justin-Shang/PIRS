@@ -11,8 +11,8 @@ import Watchlist from '@/pages/watchlist';
 import Screen from '@/pages/screen';
 import Research from '@/pages/research';
 import Frameworks from '@/pages/frameworks';
-import Profile from '@/pages/profile';
 import Settings from '@/pages/settings';
+import ActivityLog from '@/pages/activity';
 
 const queryClient = new QueryClient();
 
@@ -25,8 +25,8 @@ function Router() {
         <Route path="/screen" component={Screen} />
         <Route path="/research" component={Research} />
         <Route path="/frameworks" component={Frameworks} />
-        <Route path="/profile" component={Profile} />
         <Route path="/settings" component={Settings} />
+        <Route path="/activity" component={ActivityLog} />
         <Route component={NotFound} />
       </Switch>
     </Shell>

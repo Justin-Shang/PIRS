@@ -410,7 +410,7 @@ export default function SettingsPage() {
   const handleSaveHermes = async () => {
     setHermesSaving(true);
     try {
-      await updateMutation.mutateAsync({ data: { hermes_config: hermes as any } });
+      await updateMutation.mutateAsync({ data: { hermes_config: hermes } as any });
       setHermesDirty(false);
       setHermesTokenEditing(false);
       refetch();

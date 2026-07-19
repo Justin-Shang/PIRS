@@ -5,12 +5,12 @@ import { Bot, Plus, Send, Square, AlertTriangle, MessageSquare, Loader2 } from '
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
 
 function apiFetch(path: string, opts?: RequestInit) {
-  const key = localStorage.getItem('pirs_api_key') || '';
+  // Clerk session cookie is sent automatically for same-origin requests
   return fetch(`${BASE}/api${path}`, {
     ...opts,
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
-      'X-API-Key': key,
       ...(opts?.headers || {}),
     },
   });
@@ -57,8 +57,8 @@ export default function TongtianxiaoPage() {
     setLoadingConvs(true);
     try {
       const r = await apiFetch('/tongtianxiao/conversations');
-      const data: Conversation[] = await r.json();
-      setConversations(data);
+      const data = await r.json();
+      setConversations(Array.isArray(data) ? data : []);
     } finally {
       setLoadingConvs(false);
     }
@@ -135,14 +135,11 @@ export default function TongtianxiaoPage() {
     setMessages(prev => [...prev, { role: 'assistant', content: '', streaming: true }]);
     setStreaming(true);
 
-    const key = localStorage.getItem('pirs_api_key') || '';
     try {
       const resp = await fetch(`${BASE}/api/tongtianxiao/conversations/${convId}/stream`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-API-Key': key,
-        },
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: userMsg }),
       });
 

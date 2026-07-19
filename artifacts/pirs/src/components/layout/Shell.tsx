@@ -1,4 +1,5 @@
 import { Link, useLocation } from 'wouter';
+import { useClerk, useUser } from '@clerk/react';
 import { 
   LayoutDashboard, 
   List, 
@@ -8,7 +9,10 @@ import {
   Settings,
   ScrollText,
   BrainCircuit,
+  LogOut,
 } from 'lucide-react';
+
+const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
 
 const NAV_ITEMS = [
   { href: '/', label: 'Dashboard', icon: LayoutDashboard },
@@ -22,6 +26,8 @@ const NAV_ITEMS = [
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
+  const { signOut } = useClerk();
+  const { user } = useUser();
 
   return (
     <div className="flex h-screen w-full bg-background overflow-hidden text-sm">
@@ -62,9 +68,23 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <ScrollText className="w-3 h-3" />
             <span className="font-mono">活动日志</span>
           </Link>
+          {user && (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground/60 font-mono truncate">
+              <span className="truncate">{user.primaryEmailAddress?.emailAddress ?? user.fullName}</span>
+            </div>
+          )}
           <div className="flex items-center justify-between text-xs text-muted-foreground">
             <span className="font-mono">SYS: ONLINE</span>
-            <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
+            <div className="flex items-center gap-2">
+              <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
+              <button
+                onClick={() => signOut({ redirectUrl: `${basePath}/sign-in` })}
+                className="text-muted-foreground/50 hover:text-muted-foreground transition-colors"
+                title="退出登录"
+              >
+                <LogOut className="w-3 h-3" />
+              </button>
+            </div>
           </div>
         </div>
       </div>

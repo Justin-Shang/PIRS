@@ -1,1 +1,2 @@
 - [PIRS Architecture](pirs-arch.md) — full-stack A-share investment research system; backend, schema, design all complete
+- [Clerk Auth Setup](clerk-auth.md) — Google login via Clerk replaces API key login for browser users; API keys retained for Hermes server-to-server

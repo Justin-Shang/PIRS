@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
 import { settingsTable, apiKeysTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { eq, isNull } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 import crypto from "crypto";
 
@@ -21,18 +21,20 @@ function maskKey(key: string) {
 }
 
 async function formatSettings(s: typeof settingsTable.$inferSelect) {
-  const apiKeys = await db.select().from(apiKeysTable).where(eq(apiKeysTable.revokedAt, null as any));
+  const apiKeys = await db.select().from(apiKeysTable).where(isNull(apiKeysTable.revokedAt));
   return {
     llm_models: (s.llmModels as unknown[]) || [],
     tushare_token: s.tushareToken ? maskKey(s.tushareToken) : null,
     cron_watchlist_refresh: s.cronWatchlistRefresh,
     cron_screening: s.cronScreening,
-    api_keys: apiKeys.map((k) => ({
-      key_prefix: k.keyPrefix,
-      key_value: k.keyValue,
-      created_at: k.createdAt.toISOString(),
-      label: k.label || null,
-    })),
+    api_keys: apiKeys
+      .filter((k) => k.keyValue)
+      .map((k) => ({
+        key_prefix: k.keyPrefix,
+        key_value: k.keyValue,
+        created_at: k.createdAt.toISOString(),
+        label: k.label || null,
+      })),
     default_screening_framework_id: s.defaultScreeningFrameworkId || null,
   };
 }

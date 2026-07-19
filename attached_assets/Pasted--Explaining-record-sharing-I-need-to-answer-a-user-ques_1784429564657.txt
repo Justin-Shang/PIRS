@@ -1,0 +1,98 @@
+**Explaining record sharing**
+
+I need to answer a user question about sharing work records on a wiki across channels. It’s important to clarify that while QQ and web sessions are separate, both can read and write to the same wiki or task management system as an external source of truth. I should explain the difference between session context and a durable work state, and mention best practices like task_id, run_id, structured sections, and conflict control for effective management. I can wrap up with a concise response in Chinese.
+
+
+对，可以，而且这是比“直接跨端共享会话”更稳的一种共享方式。
+
+**结论**
+- 可以“一定程度共享”，但共享的是 `工作状态`、`任务产物`、`过程记录`，不是实时对话上下文。
+- 也就是说：
+  - `QQ` 和前端仍然是两个独立入口、两段独立会话
+  - 但它们都可以读写同一个 `Wiki / Doc / Base / 看板 / 任务记录`
+- 这种模式本质上是把 `Wiki` 当成外部共享记忆层，效果上能实现“跨端接力”。
+
+**它能共享什么**
+- 任务目标
+- 当前进度
+- 已完成步骤
+- 中间结论
+- 待办项
+- 输出产物链接
+- 风险和阻塞点
+
+**它不能完全替代什么**
+- 不能完全替代 Hermes 自身的会话记忆
+- 不能天然保留“上一轮推理时的隐式上下文”
+- 不能自动继承某次工具调用的完整内部状态
+
+所以更准确地说：
+
+- `会话共享`：共享“聊天脑子”
+- `Wiki共享`：共享“项目工作台”
+
+你现在这个场景里，后者更适合。
+
+**为什么这种方式更适合你**
+- 你本来就不想做跨端 session 打通
+- 但你又希望 QQ 和前端对同一个任务有连续性
+- 那最自然的做法就是：
+  - Hermes 在 QQ 上接到任务后，把阶段结果写到 Wiki
+  - 前端再发起任务时，先读 Wiki，再继续执行
+- 这样两边既隔离，又能协作
+
+**推荐你怎么设计**
+- 把 `Wiki` 作为任务主记录
+- 把 `Hermes session` 作为单入口内的临时执行上下文
+- 每次跨端接力时，都通过“读 Wiki -> 继续干活 -> 回写 Wiki”完成衔接
+
+**推荐的数据结构**
+- 一个任务一个页面，或一个任务一个固定区块
+- 固定字段建议有：
+  - `task_id`
+  - `title`
+  - `owner`
+  - `status`
+  - `goal`
+  - `current_progress`
+  - `next_actions`
+  - `artifacts`
+  - `last_updated_by`
+  - `last_updated_at`
+
+**一个典型流程**
+1. 用户在 QQ 上让通天晓启动一个任务
+2. 通天晓创建或更新 Wiki 页面，写入任务目标和初始分析
+3. 用户在前端里打开同一个任务
+4. 前端后端先把 Wiki 内容取回来，拼成本轮输入的一部分
+5. 通天晓继续执行
+6. 新结果再回写 Wiki
+
+**这样做的好处**
+- 不依赖跨端 session 复用
+- 不容易串会话
+- 工作记录对人也可见，不是黑盒
+- 方便审计、复盘、协作
+- 后续还能接 Base、任务系统、看板，不局限于聊天
+
+**建议你在提示词里明确一条规则**
+- 对通天晓加一条前端侧或任务侧指令：
+  - “处理任务前，先读取对应 Wiki 任务页的当前状态”
+  - “完成关键步骤后，回写任务进展、结论和下一步”
+
+这样它就会把 Wiki 当作任务外部状态源。
+
+**最佳实践**
+- 不要把整篇 Wiki 原文每次都喂给模型
+- 最好由后端先抽取结构化摘要，再传给 Hermes
+- 用稳定的 `task_id` 绑定 Wiki 页面
+- 回写时优先追加“进展块”或更新固定字段，避免整页覆盖
+- 如果多人会同时改，最好加“最后更新时间/更新人”
+
+**一句话判断**
+- 可以共享，而且很适合你现在这套“多入口但不跨端共享会话”的架构。
+- 最佳定位不是“共享聊天记录”，而是“共享任务工作记录”。
+
+如果你愿意，我下一步可以直接给你一版：
+- “通天晓 + Wiki”的任务页字段设计
+- 或者“前端/QQ 都接同一个 Wiki 任务”的接口流程图。

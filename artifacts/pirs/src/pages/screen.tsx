@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
+import { useAutoResize } from '@/hooks/useAutoResize';
 import { useRunScreening, useGetFrameworks, useAddToWatchlist, ScreeningInputEnvironment, ScreeningInputTemplate } from '@workspace/api-client-react';
 import { Bot, Play, Plus, SlidersHorizontal, Eye } from 'lucide-react';
 import { formatMarketCap, formatMultiplier, formatPercent } from '@/lib/format';
@@ -6,6 +7,8 @@ import { useToast } from '@/hooks/use-toast';
 
 export default function Screen() {
   const [query, setQuery] = useState('');
+  const queryRef = useRef<HTMLTextAreaElement>(null);
+  useAutoResize(queryRef, query, 160);
   const [environment, setEnvironment] = useState<ScreeningInputEnvironment>('neutral');
   const [template, setTemplate] = useState<ScreeningInputTemplate | ''>('');
   const [frameworkId, setFrameworkId] = useState<string>('');
@@ -65,10 +68,11 @@ export default function Screen() {
               <Bot className="w-4 h-4 text-primary" /> NL Query
             </h2>
             <textarea
+              ref={queryRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="e.g. Find companies with ROE > 15% for 3 consecutive years and PE < 20..."
-              className="w-full h-32 bg-background border border-border p-3 font-mono text-sm focus:outline-none focus:border-primary transition-colors resize-none placeholder:text-muted-foreground/50"
+              className="w-full bg-background border border-border p-3 font-mono text-sm focus:outline-none focus:border-primary transition-colors resize-none placeholder:text-muted-foreground/50"
             />
           </div>
 

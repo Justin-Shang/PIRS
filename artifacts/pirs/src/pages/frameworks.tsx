@@ -1,4 +1,5 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
+import { useAutoResize } from '@/hooks/useAutoResize';
 import {
   useGetFrameworks,
   useCreateFramework,
@@ -330,6 +331,8 @@ export default function Frameworks() {
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [edit, setEdit] = useState<EditState | null>(null);
+  const systemPromptRef = useRef<HTMLTextAreaElement>(null);
+  useAutoResize(systemPromptRef, edit?.system_prompt ?? '', 600);
   const [activeTab, setActiveTab] = useState<'dimensions' | 'filters' | 'prompt'>('dimensions');
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
 
@@ -784,9 +787,9 @@ export default function Frameworks() {
                   </p>
                   {isEditing ? (
                     <textarea
+                      ref={systemPromptRef}
                       value={edit.system_prompt}
                       onChange={e => setEdit(s => s ? { ...s, system_prompt: e.target.value } : s)}
-                      rows={18}
                       className="w-full bg-background border border-border p-4 font-mono text-sm text-foreground focus:outline-none focus:border-primary resize-none leading-relaxed"
                       placeholder="输入 Agent System Prompt..."
                     />

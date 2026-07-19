@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { useAutoResize } from '@/hooks/useAutoResize';
 import { useGetSettings, useUpdateSettings, useGenerateApiKey, useRevokeApiKey, useGetProfile, useUpdateProfile } from '@workspace/api-client-react';
 import { Key, Server, Clock, Plus, Trash2, Copy, Check, Brain, Edit2, Save, X, UserCircle, Bot, Wifi, Loader2, CheckCircle2, XCircle, Globe } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
@@ -352,6 +353,8 @@ export default function SettingsPage() {
   const [riskPref, setRiskPref] = useState('neutral');
   const [holdingPeriod, setHoldingPeriod] = useState('medium');
   const [bio, setBio] = useState('');
+  const bioRef = useRef<HTMLTextAreaElement>(null);
+  useAutoResize(bioRef, bio, 120);
   const [prefDirty, setPrefDirty] = useState(false);
 
   // LLM model editing state
@@ -918,7 +921,7 @@ export default function SettingsPage() {
         <div className="max-w-lg">
           <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">投资纲领 / Bio</label>
           <textarea
-            rows={3}
+            ref={bioRef}
             value={bio}
             onChange={e => { setBio(e.target.value); setPrefDirty(true); }}
             className="w-full bg-background border border-border px-3 py-2 font-sans text-sm focus:outline-none focus:border-primary resize-none"

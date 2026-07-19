@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { useAutoResize } from '@/hooks/useAutoResize';
 import { Link } from 'wouter';
 import {
   Bot, Plus, Send, Square, MessageSquare, Loader2,
@@ -345,6 +346,8 @@ export default function TongtianxiaoPage() {
   const [loadingReports, setLoadingReports] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const readerRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  useAutoResize(inputRef, input, 120);
 
   // Check if Hermes is configured
   useEffect(() => {
@@ -859,6 +862,7 @@ export default function TongtianxiaoPage() {
             <div className="border-t border-border p-4 bg-card">
               <div className="flex gap-3 items-end">
                 <textarea
+                  ref={inputRef}
                   value={input}
                   onChange={e => setInput(e.target.value)}
                   onKeyDown={handleKeyDown}
@@ -866,12 +870,7 @@ export default function TongtianxiaoPage() {
                   rows={1}
                   className="flex-1 bg-background border border-border px-3 py-2.5 font-mono text-sm focus:outline-none focus:border-primary resize-none disabled:opacity-50 leading-relaxed"
                   placeholder="输入问题… (Enter 发送，Shift+Enter 换行)"
-                  style={{ minHeight: '42px', maxHeight: '120px' }}
-                  onInput={e => {
-                    const el = e.currentTarget;
-                    el.style.height = 'auto';
-                    el.style.height = Math.min(el.scrollHeight, 120) + 'px';
-                  }}
+                  style={{ minHeight: '42px' }}
                 />
                 {streaming ? (
                   <button

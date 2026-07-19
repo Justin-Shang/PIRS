@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { useAutoResize } from '@/hooks/useAutoResize';
 import { useGetProfile, useUpdateProfile, useGetHistory, UserProfileUpdate } from '@workspace/api-client-react';
 import { User, Activity, Bell, FileText, Search, Settings as SettingsIcon } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
@@ -17,6 +18,8 @@ export default function Profile() {
 
   const [isEditing, setIsEditing] = useState(false);
   const [editData, setEditData] = useState<UserProfileUpdate>({});
+  const bioRef = useRef<HTMLTextAreaElement>(null);
+  useAutoResize(bioRef, editData.bio || '', 120);
 
   useEffect(() => {
     if (profile && !isEditing) {
@@ -129,10 +132,11 @@ export default function Profile() {
               <div>
                 <label className="text-xs font-mono text-muted-foreground uppercase block mb-1">Bio / Mandate</label>
                 {isEditing ? (
-                  <textarea 
+                  <textarea
+                    ref={bioRef}
                     value={editData.bio || ''}
                     onChange={e => setEditData({...editData, bio: e.target.value})}
-                    className="w-full bg-background border border-border p-2 font-mono text-sm focus:outline-none focus:border-primary resize-none h-24"
+                    className="w-full bg-background border border-border p-2 font-mono text-sm focus:outline-none focus:border-primary resize-none"
                   />
                 ) : (
                   <div className="font-sans text-sm text-foreground/80 leading-relaxed border border-transparent p-2">

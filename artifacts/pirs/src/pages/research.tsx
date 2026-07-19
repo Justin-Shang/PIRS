@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { useAutoResize } from '@/hooks/useAutoResize';
 import { useLocation } from 'wouter';
 import { 
   useStartResearch, 
@@ -34,6 +35,8 @@ export default function Research() {
   const [chatOpen, setChatOpen] = useState(true);
 
   const chatPanelRef = useRef<AIChatPanelHandle>(null);
+  const questionRef = useRef<HTMLTextAreaElement>(null);
+  useAutoResize(questionRef, question, 160);
   const { toast } = useToast();
 
   const startMutation = useStartResearch();
@@ -149,10 +152,11 @@ export default function Research() {
           </div>
           <div className="space-y-2">
             <label className="text-xs font-mono text-muted-foreground uppercase">Inquiry Focus</label>
-            <textarea 
+            <textarea
+              ref={questionRef}
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
-              className="w-full h-24 bg-background border border-border p-2 font-mono text-sm focus:outline-none focus:border-primary transition-colors resize-none"
+              className="w-full bg-background border border-border p-2 font-mono text-sm focus:outline-none focus:border-primary transition-colors resize-none"
             />
           </div>
           <button 
@@ -433,13 +437,10 @@ function ReportViewer({ report, onResearchPrompt, onQuoteSection, onDirectSend, 
     }
   };
 
-  // Auto-resize textarea to fit content (1–4 rows)
-  const autoResize = (el: HTMLTextAreaElement) => {
-    el.style.height = 'auto';
-    const lineHeight = 16; // ~text-[11px] line-height
-    const maxHeight = lineHeight * 4 + 8; // 4 rows + padding
-    el.style.height = Math.min(el.scrollHeight, maxHeight) + 'px';
-  };
+  // Bubble textarea max height: ~4 rows of 11px text (line-height ~16px) + padding
+  const BUBBLE_MAX_HEIGHT = 72;
+  useAutoResize(bubbleInputRef, bubbleInput, BUBBLE_MAX_HEIGHT);
+  useAutoResize(sectionBubbleInputRef, sectionBubbleInput, BUBBLE_MAX_HEIGHT);
 
   if (report.status === 'queued' || report.status === 'running') {
     return (
@@ -494,7 +495,7 @@ function ReportViewer({ report, onResearchPrompt, onQuoteSection, onDirectSend, 
                 ref={sectionBubbleInputRef}
                 rows={1}
                 value={sectionBubbleInput}
-                onChange={(e) => { setSectionBubbleInput(e.target.value); autoResize(e.target); }}
+                onChange={(e) => { setSectionBubbleInput(e.target.value); }}
                 onKeyDown={handleSectionBubbleKeyDown}
                 placeholder="输入你的问题…"
                 className="flex-1 bg-background border border-border px-2 py-1 text-[11px] font-mono text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-primary transition-colors resize-none overflow-hidden"
@@ -551,7 +552,7 @@ function ReportViewer({ report, onResearchPrompt, onQuoteSection, onDirectSend, 
                   ref={bubbleInputRef}
                   rows={1}
                   value={bubbleInput}
-                  onChange={(e) => { setBubbleInput(e.target.value); autoResize(e.target); }}
+                  onChange={(e) => { setBubbleInput(e.target.value); }}
                   onKeyDown={handleBubbleKeyDown}
                   placeholder="输入你的问题…"
                   className="flex-1 bg-background border border-border px-2 py-1 text-[11px] font-mono text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-primary transition-colors resize-none overflow-hidden"

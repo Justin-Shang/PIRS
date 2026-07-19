@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback, forwardRef, useImperativeHandle } from 'react';
+import { useAutoResize } from '@/hooks/useAutoResize';
 import { Send, Bot, User, X, Loader2, Settings, Zap, BarChart3, AlertTriangle, TrendingUp, History } from 'lucide-react';
 
 interface Message {
@@ -162,15 +163,7 @@ export const AIChatPanel = forwardRef<AIChatPanelHandle, AIChatPanelProps>(funct
   }, [messages]);
 
   // Auto-resize textarea (up to ~6 lines ≈ 120px), then scroll
-  useEffect(() => {
-    const ta = textareaRef.current;
-    if (ta) {
-      ta.style.height = 'auto';
-      const capped = Math.min(ta.scrollHeight, 120);
-      ta.style.height = `${capped}px`;
-      ta.style.overflowY = ta.scrollHeight > 120 ? 'auto' : 'hidden';
-    }
-  }, [input]);
+  useAutoResize(textareaRef, input, 120);
 
   const sendMessage = useCallback(async (userContent: string) => {
     if (!userContent.trim() || isStreaming) return;

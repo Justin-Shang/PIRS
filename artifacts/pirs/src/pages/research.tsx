@@ -186,6 +186,7 @@ export default function Research() {
             ref={chatPanelRef}
             selectedStock={selectedStock}
             apiBase=""
+            reportId={activeReportId}
           />
         )}
       </div>

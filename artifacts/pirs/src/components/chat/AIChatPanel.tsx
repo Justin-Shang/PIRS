@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback, forwardRef, useImperativeHandle } from 'react';
-import { Send, Bot, User, X, Loader2, Settings, Zap, BarChart3, AlertTriangle, TrendingUp } from 'lucide-react';
+import { Send, Bot, User, X, Loader2, Settings, Zap, BarChart3, AlertTriangle, TrendingUp, History } from 'lucide-react';
 
 interface Message {
   id: string;
@@ -23,6 +23,7 @@ interface AIChatPanelProps {
   selectedStock: StockContext | null;
   onClearStock?: () => void;
   apiBase: string;
+  reportId?: string | null;
 }
 
 const QUICK_PROMPTS = [
@@ -88,14 +89,17 @@ function renderMarkdown(text: string): React.ReactNode {
   return <>{result}</>;
 }
 
-export const AIChatPanel = forwardRef<AIChatPanelHandle, AIChatPanelProps>(function AIChatPanel({ selectedStock, onClearStock, apiBase }, ref) {
+export const AIChatPanel = forwardRef<AIChatPanelHandle, AIChatPanelProps>(function AIChatPanel({ selectedStock, onClearStock, apiBase, reportId }, ref) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [isStreaming, setIsStreaming] = useState(false);
   const [llmConfigured, setLlmConfigured] = useState<boolean | null>(null);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Check LLM config on mount
   useEffect(() => {
@@ -103,6 +107,52 @@ export const AIChatPanel = forwardRef<AIChatPanelHandle, AIChatPanelProps>(funct
       .then(r => r.json())
       .then((data: { configured: boolean }) => setLlmConfigured(data.configured))
       .catch(() => setLlmConfigured(false));
+  }, [apiBase]);
+
+  // Load persisted chat history when reportId changes
+  useEffect(() => {
+    if (!reportId) {
+      setMessages([]);
+      setHistoryLoaded(false);
+      return;
+    }
+
+    setHistoryLoaded(false);
+    fetch(`${apiBase}/api/chat/sessions/by-report/${encodeURIComponent(reportId)}`)
+      .then(r => r.json())
+      .then((data: { messages?: Array<{ id: string; role: 'user' | 'assistant'; content: string }> }) => {
+        const stored = data.messages || [];
+        setMessages(stored.map(m => ({ ...m, isStreaming: false })));
+        setHistoryLoaded(true);
+      })
+      .catch(() => {
+        setMessages([]);
+        setHistoryLoaded(true);
+      });
+  }, [reportId, apiBase]);
+
+  // Debounced save of messages to backend
+  const saveMessages = useCallback((msgs: Message[], rid: string, stockCode?: string) => {
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(async () => {
+      setIsSaving(true);
+      try {
+        await fetch(`${apiBase}/api/chat/sessions/by-report/${encodeURIComponent(rid)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            messages: msgs
+              .filter(m => !m.isStreaming)
+              .map(m => ({ id: m.id, role: m.role, content: m.content })),
+            stock_code: stockCode,
+          }),
+        });
+      } catch {
+        // silent — persistence is best-effort
+      } finally {
+        setIsSaving(false);
+      }
+    }, 800);
   }, [apiBase]);
 
   // Scroll to bottom on new messages
@@ -200,11 +250,16 @@ export const AIChatPanel = forwardRef<AIChatPanelHandle, AIChatPanelProps>(funct
                 )
               );
             } else if (event.type === 'done') {
-              setMessages(prev =>
-                prev.map(m =>
+              setMessages(prev => {
+                const updated = prev.map(m =>
                   m.id === assistantId ? { ...m, isStreaming: false } : m
-                )
-              );
+                );
+                // Persist after stream completes
+                if (reportId) {
+                  saveMessages(updated, reportId, selectedStock?.code);
+                }
+                return updated;
+              });
             } else if (event.type === 'error') {
               setMessages(prev =>
                 prev.map(m =>
@@ -221,11 +276,16 @@ export const AIChatPanel = forwardRef<AIChatPanelHandle, AIChatPanelProps>(funct
       }
     } catch (err: unknown) {
       if (err instanceof Error && err.name === 'AbortError') {
-        setMessages(prev =>
-          prev.map(m =>
+        setMessages(prev => {
+          const updated = prev.map(m =>
             m.id === assistantId ? { ...m, isStreaming: false } : m
-          )
-        );
+          );
+          // Persist partial conversation too
+          if (reportId) {
+            saveMessages(updated, reportId, selectedStock?.code);
+          }
+          return updated;
+        });
         return;
       }
       const errorMsg = err instanceof Error ? err.message : '请求失败';
@@ -240,7 +300,7 @@ export const AIChatPanel = forwardRef<AIChatPanelHandle, AIChatPanelProps>(funct
       setIsStreaming(false);
       abortRef.current = null;
     }
-  }, [messages, isStreaming, selectedStock, apiBase]);
+  }, [messages, isStreaming, selectedStock, apiBase, reportId, saveMessages]);
 
   // Expose sendMessage imperatively so the parent can trigger prompts (e.g. from metric clicks)
   useImperativeHandle(ref, () => ({ sendMessage }), [sendMessage]);
@@ -261,10 +321,20 @@ export const AIChatPanel = forwardRef<AIChatPanelHandle, AIChatPanelProps>(funct
     abortRef.current?.abort();
   };
 
-  const handleClear = () => {
+  const handleClear = async () => {
     abortRef.current?.abort();
     setMessages([]);
     setIsStreaming(false);
+    // Delete persisted session for this report
+    if (reportId) {
+      try {
+        await fetch(`${apiBase}/api/chat/sessions/by-report/${encodeURIComponent(reportId)}`, {
+          method: 'DELETE',
+        });
+      } catch {
+        // silent
+      }
+    }
   };
 
   return (
@@ -274,6 +344,15 @@ export const AIChatPanel = forwardRef<AIChatPanelHandle, AIChatPanelProps>(funct
         <div className="flex items-center gap-2">
           <Bot className="w-4 h-4 text-primary" />
           <span className="font-mono font-bold text-xs uppercase tracking-wider text-foreground">AI 分析助手</span>
+          {reportId && historyLoaded && messages.length > 0 && (
+            <span className="flex items-center gap-1 text-[10px] font-mono text-muted-foreground/70">
+              <History className="w-2.5 h-2.5" />
+              已恢复
+            </span>
+          )}
+          {isSaving && (
+            <span className="text-[10px] font-mono text-muted-foreground/50 animate-pulse">保存中…</span>
+          )}
         </div>
         <div className="flex items-center gap-2">
           {messages.length > 0 && (
@@ -335,7 +414,15 @@ export const AIChatPanel = forwardRef<AIChatPanelHandle, AIChatPanelProps>(funct
       {llmConfigured !== false && (
         <>
           <div className="flex-1 overflow-y-auto p-4 space-y-4 min-h-0">
-            {messages.length === 0 && (
+            {/* Loading history indicator */}
+            {reportId && !historyLoaded && (
+              <div className="flex items-center justify-center gap-2 text-xs font-mono text-muted-foreground py-4 animate-pulse">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                加载历史对话…
+              </div>
+            )}
+
+            {(!reportId || historyLoaded) && messages.length === 0 && (
               <div className="flex flex-col items-center justify-center h-full gap-4 text-center">
                 <Bot className="w-10 h-10 text-muted-foreground/30" />
                 <div>

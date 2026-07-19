@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
-import { settingsTable, stocksTable, stockMetricsTable, watchlistTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { settingsTable, stocksTable, stockMetricsTable, chatSessionsTable } from "@workspace/db";
+import { eq, desc } from "drizzle-orm";
 import axios from "axios";
 import { logger } from "../lib/logger";
 
@@ -21,6 +21,12 @@ interface LlmModelConfig {
 
 interface ChatMessage {
   role: "user" | "assistant" | "system";
+  content: string;
+}
+
+interface StoredMessage {
+  id: string;
+  role: "user" | "assistant";
   content: string;
 }
 
@@ -212,6 +218,109 @@ router.post("/chat", async (req, res): Promise<void> => {
 router.get("/chat/check", async (_req, res): Promise<void> => {
   const model = await getModelForTask("chat");
   res.json({ configured: !!model, model_label: model?.label || null });
+});
+
+// GET /chat/sessions — list all chat sessions ordered by most recent
+router.get("/chat/sessions", async (_req, res): Promise<void> => {
+  try {
+    const sessions = await db
+      .select({
+        id: chatSessionsTable.id,
+        reportId: chatSessionsTable.reportId,
+        stockCode: chatSessionsTable.stockCode,
+        createdAt: chatSessionsTable.createdAt,
+        updatedAt: chatSessionsTable.updatedAt,
+      })
+      .from(chatSessionsTable)
+      .orderBy(desc(chatSessionsTable.updatedAt));
+    res.json(sessions);
+  } catch (err) {
+    logger.error({ err }, "Failed to list chat sessions");
+    res.status(500).json({ error: "Failed to list sessions" });
+  }
+});
+
+// GET /chat/sessions/by-report/:reportId — load session for a report
+router.get("/chat/sessions/by-report/:reportId", async (req, res): Promise<void> => {
+  const { reportId } = req.params;
+  try {
+    const [session] = await db
+      .select()
+      .from(chatSessionsTable)
+      .where(eq(chatSessionsTable.reportId, reportId));
+    if (!session) {
+      res.json({ messages: [] });
+      return;
+    }
+    res.json({
+      id: session.id,
+      reportId: session.reportId,
+      stockCode: session.stockCode,
+      messages: (session.messages as StoredMessage[]) || [],
+      createdAt: session.createdAt,
+      updatedAt: session.updatedAt,
+    });
+  } catch (err) {
+    logger.error({ err }, "Failed to get chat session");
+    res.status(500).json({ error: "Failed to get session" });
+  }
+});
+
+// PUT /chat/sessions/by-report/:reportId — upsert session messages
+router.put("/chat/sessions/by-report/:reportId", async (req, res): Promise<void> => {
+  const { reportId } = req.params;
+  const { messages, stock_code } = req.body as {
+    messages: StoredMessage[];
+    stock_code?: string;
+  };
+
+  if (!Array.isArray(messages)) {
+    res.status(400).json({ error: "messages array is required" });
+    return;
+  }
+
+  try {
+    const [existing] = await db
+      .select({ id: chatSessionsTable.id })
+      .from(chatSessionsTable)
+      .where(eq(chatSessionsTable.reportId, reportId));
+
+    if (existing) {
+      await db
+        .update(chatSessionsTable)
+        .set({
+          messages: messages as unknown as typeof chatSessionsTable.messages,
+          stockCode: stock_code,
+          updatedAt: new Date(),
+        })
+        .where(eq(chatSessionsTable.reportId, reportId));
+    } else {
+      await db.insert(chatSessionsTable).values({
+        reportId,
+        stockCode: stock_code,
+        messages: messages as unknown as typeof chatSessionsTable.messages,
+      });
+    }
+
+    res.json({ ok: true });
+  } catch (err) {
+    logger.error({ err }, "Failed to save chat session");
+    res.status(500).json({ error: "Failed to save session" });
+  }
+});
+
+// DELETE /chat/sessions/by-report/:reportId — delete session for a report
+router.delete("/chat/sessions/by-report/:reportId", async (req, res): Promise<void> => {
+  const { reportId } = req.params;
+  try {
+    await db
+      .delete(chatSessionsTable)
+      .where(eq(chatSessionsTable.reportId, reportId));
+    res.json({ ok: true });
+  } catch (err) {
+    logger.error({ err }, "Failed to delete chat session");
+    res.status(500).json({ error: "Failed to delete session" });
+  }
 });
 
 export default router;

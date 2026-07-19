@@ -176,6 +176,37 @@ router.post("/wiki/push-ui", async (req, res): Promise<void> => {
 });
 
 /**
+ * GET /api/wiki/push-history
+ * Returns the most recent push records across all reports (most recent first).
+ * Query param: limit (default 20, max 100)
+ */
+router.get("/wiki/push-history", async (req, res): Promise<void> => {
+  const limit = Math.min(parseInt((req.query.limit as string) || "20", 10) || 20, 100);
+  try {
+    const records = await db
+      .select()
+      .from(wikiPushHistoryTable)
+      .orderBy(desc(wikiPushHistoryTable.pushedAt))
+      .limit(limit);
+
+    res.json(
+      records.map((r) => ({
+        id: r.id,
+        report_id: r.reportId,
+        report_title: r.reportTitle,
+        pushed_by: r.pushedBy,
+        pushed_at: r.pushedAt.toISOString(),
+        status: r.status,
+        error_message: r.errorMessage || null,
+      })),
+    );
+  } catch (err) {
+    logger.error({ err }, "Failed to fetch global wiki push history");
+    res.status(500).json({ error: "Failed to fetch push history" });
+  }
+});
+
+/**
  * GET /api/wiki/push-history/:report_id
  * Returns the push history for a specific report (most recent first).
  */

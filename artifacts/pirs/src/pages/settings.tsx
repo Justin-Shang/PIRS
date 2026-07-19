@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useAutoResize } from '@/hooks/useAutoResize';
 import { useGetSettings, useUpdateSettings, useGenerateApiKey, useRevokeApiKey, useGetProfile, useUpdateProfile } from '@workspace/api-client-react';
-import { Key, Server, Clock, Plus, Trash2, Copy, Check, Brain, Edit2, Save, X, UserCircle, Bot, Wifi, Loader2, CheckCircle2, XCircle, Globe } from 'lucide-react';
+import { Key, Server, Clock, Plus, Trash2, Copy, Check, Brain, Edit2, Save, X, UserCircle, Bot, Wifi, Loader2, CheckCircle2, XCircle, Globe, History } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 
 // ─── types ────────────────────────────────────────────────────────────────────
@@ -48,6 +48,16 @@ type ApiKeyEntry = {
   key_value: string;
   created_at: string;
   label: string | null;
+};
+
+type WikiPushRecord = {
+  id: string;
+  report_id: string;
+  report_title: string;
+  pushed_by: string;
+  pushed_at: string;
+  status: 'success' | 'error';
+  error_message: string | null;
 };
 
 // ─── constants ────────────────────────────────────────────────────────────────
@@ -392,6 +402,18 @@ export default function SettingsPage() {
   const [wikiShowToken, setWikiShowToken] = useState(false);
   const [wikiTestResult, setWikiTestResult] = useState<TestResult>(null);
   const [wikiTesting, setWikiTesting] = useState(false);
+  const [wikiPushHistory, setWikiPushHistory] = useState<WikiPushRecord[]>([]);
+  const [wikiHistoryLoading, setWikiHistoryLoading] = useState(false);
+
+  // Fetch global wiki push history on mount
+  useEffect(() => {
+    setWikiHistoryLoading(true);
+    fetch('/api/wiki/push-history?limit=20')
+      .then(r => r.json())
+      .then(data => Array.isArray(data) ? setWikiPushHistory(data) : setWikiPushHistory([]))
+      .catch(() => setWikiPushHistory([]))
+      .finally(() => setWikiHistoryLoading(false));
+  }, []);
 
   useEffect(() => {
     if (settings) {
@@ -885,6 +907,72 @@ Content-Type: application/json
         <p className="text-xs text-muted-foreground">
           配置后可在报告页手动「推送到 Wiki」，或让 Hermes 通过 <code className="font-mono text-xs bg-muted px-1">POST /api/wiki/push</code>（API Key 鉴权）主动写入。
         </p>
+      </section>
+
+      {/* ── Wiki 推送历史 ─────────────────────────────── */}
+      <section className="border border-border bg-card p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="font-mono text-sm uppercase font-bold flex items-center gap-2">
+            <History className="w-4 h-4 text-primary" /> Wiki 推送历史
+          </h2>
+          <button
+            onClick={() => {
+              setWikiHistoryLoading(true);
+              fetch('/api/wiki/push-history?limit=20')
+                .then(r => r.json())
+                .then(data => Array.isArray(data) ? setWikiPushHistory(data) : setWikiPushHistory([]))
+                .catch(() => setWikiPushHistory([]))
+                .finally(() => setWikiHistoryLoading(false));
+            }}
+            disabled={wikiHistoryLoading}
+            className="flex items-center gap-1.5 px-2.5 py-1 border border-border text-muted-foreground hover:border-primary hover:text-primary font-mono text-[10px] uppercase transition-colors disabled:opacity-50"
+          >
+            {wikiHistoryLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <History className="w-3 h-3" />}
+            刷新
+          </button>
+        </div>
+
+        {wikiHistoryLoading ? (
+          <div className="py-8 text-center font-mono text-xs text-muted-foreground animate-pulse">LOADING...</div>
+        ) : wikiPushHistory.length === 0 ? (
+          <div className="border border-dashed border-border py-8 text-center font-mono text-sm text-muted-foreground">
+            暂无推送记录
+          </div>
+        ) : (
+          <div className="space-y-0 border border-border overflow-hidden">
+            {wikiPushHistory.map((record, idx) => (
+              <div
+                key={record.id}
+                className={`flex items-start gap-3 px-4 py-3 ${idx < wikiPushHistory.length - 1 ? 'border-b border-border/50' : ''}`}
+              >
+                {record.status === 'success'
+                  ? <CheckCircle2 className="w-4 h-4 text-green-500 flex-shrink-0 mt-0.5" />
+                  : <XCircle className="w-4 h-4 text-destructive flex-shrink-0 mt-0.5" />}
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-4 flex-wrap">
+                    <span className="font-mono text-sm text-foreground truncate" title={record.report_title}>
+                      {record.report_title}
+                    </span>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className={`text-[10px] font-mono px-1.5 py-0.5 border ${record.pushed_by === 'hermes' ? 'border-primary/40 text-primary bg-primary/5' : 'border-border text-muted-foreground'}`}>
+                        {record.pushed_by === 'hermes' ? 'Hermes' : '手动'}
+                      </span>
+                      <span className="font-mono text-[11px] text-muted-foreground">
+                        {new Date(record.pushed_at).toLocaleString('zh-CN')}
+                      </span>
+                    </div>
+                  </div>
+                  {record.error_message && (
+                    <div className="text-[11px] text-destructive mt-1 font-mono">
+                      {record.error_message}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        <p className="text-xs text-muted-foreground">显示最近 20 条跨报告推送记录，包含手动推送和 Hermes 自动推送。</p>
       </section>
 
       {/* ── LLM 模型配置 ─────────────────────────────── */}

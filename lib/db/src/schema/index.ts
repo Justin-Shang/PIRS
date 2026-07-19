@@ -8,3 +8,4 @@ export * from "./history";
 export * from "./profile";
 export * from "./chat";
 export * from "./hermes";
+export * from "./wiki";

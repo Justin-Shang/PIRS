@@ -9,11 +9,22 @@ import {
   getGetResearchQueryKey,
   ResearchReport
 } from '@workspace/api-client-react';
-import { FileText, Loader2, Play, AlertCircle, RefreshCw, BarChart, FileJson, ChevronRight, ChevronLeft, MessageSquare, TrendingUp, Clock, ShieldAlert, Target, Quote, Send, Upload } from 'lucide-react';
+import { FileText, Loader2, Play, AlertCircle, RefreshCw, BarChart, FileJson, ChevronRight, ChevronLeft, MessageSquare, TrendingUp, Clock, ShieldAlert, Target, Quote, Send, Upload, History, CheckCircle2, XCircle, ChevronDown, ChevronUp } from 'lucide-react';
 import { formatMultiplier, formatPercent } from '@/lib/format';
 import { LineChart, Line, BarChart as ReBarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer } from 'recharts';
 import { AIChatPanel, type AIChatPanelHandle } from '@/components/chat/AIChatPanel';
 import { useToast } from '@/hooks/use-toast';
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+type WikiPushRecord = {
+  id: string;
+  report_id: string;
+  report_title: string;
+  pushed_by: string;
+  pushed_at: string;
+  status: 'success' | 'error';
+  error_message: string | null;
+};
 
 // Quick prompts that link to the research report content
 const RESEARCH_PROMPTS = [
@@ -45,8 +56,21 @@ export default function Research() {
   const wikiUrl = (settings as any)?.hermes_config?.wiki_url as string | undefined;
 
   const [wikiPushing, setWikiPushing] = useState(false);
+  const [wikiPushHistory, setWikiPushHistory] = useState<WikiPushRecord[]>([]);
 
-  const handleWikiPush = async (reportId: string) => {
+  // Fetch push history when active report changes
+  useEffect(() => {
+    if (!activeReportId) {
+      setWikiPushHistory([]);
+      return;
+    }
+    fetch(`/api/wiki/push-history/${activeReportId}`)
+      .then(r => r.json())
+      .then(data => Array.isArray(data) ? setWikiPushHistory(data) : setWikiPushHistory([]))
+      .catch(() => setWikiPushHistory([]));
+  }, [activeReportId]);
+
+  const handleWikiPush = async (reportId: string, skipDuplicateCheck = false) => {
     setWikiPushing(true);
     try {
       const apiKey = localStorage.getItem('pirs_api_key') || '';
@@ -56,11 +80,31 @@ export default function Research() {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${apiKey}`,
         },
-        body: JSON.stringify({ report_id: reportId }),
+        body: JSON.stringify({ report_id: reportId, skip_duplicate_check: skipDuplicateCheck }),
       });
       const data = await resp.json();
       if (data.ok) {
         toast({ title: '推送成功', description: '报告已写入 Wiki' });
+        // Refresh push history
+        fetch(`/api/wiki/push-history/${reportId}`)
+          .then(r => r.json())
+          .then(d => Array.isArray(d) ? setWikiPushHistory(d) : null)
+          .catch(() => null);
+      } else if (data.duplicate) {
+        // Duplicate warning — let user force-push
+        toast({
+          title: '近期已推送',
+          description: data.error + '。如需重新推送请再次点击"强制推送"。',
+          variant: 'destructive',
+          action: (
+            <button
+              onClick={() => handleWikiPush(reportId, true)}
+              className="text-xs underline font-mono whitespace-nowrap"
+            >
+              强制推送
+            </button>
+          ),
+        } as any);
       } else {
         toast({ title: '推送失败', description: data.error || '未知错误', variant: 'destructive' });
       }
@@ -212,6 +256,7 @@ export default function Research() {
               onDirectSend={activeReport.status === 'done' ? handleDirectSend : undefined}
               onWikiPush={activeReport.status === 'done' && wikiUrl ? () => handleWikiPush(activeReport.id) : undefined}
               wikiPushing={wikiPushing}
+              wikiPushHistory={wikiPushHistory}
             />
           )
         ) : (
@@ -264,9 +309,11 @@ interface ReportViewerProps {
   onDirectSend?: (message: string) => void;
   onWikiPush?: () => void;
   wikiPushing?: boolean;
+  wikiPushHistory?: WikiPushRecord[];
 }
 
-function ReportViewer({ report, onResearchPrompt, onQuoteSection, onDirectSend, onWikiPush, wikiPushing }: ReportViewerProps) {
+function ReportViewer({ report, onResearchPrompt, onQuoteSection, onDirectSend, onWikiPush, wikiPushing, wikiPushHistory = [] }: ReportViewerProps) {
+  const [showWikiHistory, setShowWikiHistory] = useState(false);
   const [selectionBubble, setSelectionBubble] = useState<SelectionBubble | null>(null);
   const [bubbleExpanded, setBubbleExpanded] = useState(false);
   const [bubbleInput, setBubbleInput] = useState('');
@@ -583,16 +630,71 @@ function ReportViewer({ report, onResearchPrompt, onQuoteSection, onDirectSend, 
           <span className="ml-auto text-sm font-mono text-muted-foreground">
             {new Date(report.created_at).toLocaleString()}
           </span>
-          {onWikiPush && (
-            <button
-              onClick={onWikiPush}
-              disabled={wikiPushing}
-              className="flex items-center gap-1.5 px-3 py-1.5 border border-border text-muted-foreground hover:border-primary hover:text-primary font-mono text-xs uppercase transition-colors disabled:opacity-50 shrink-0"
-              title="将此报告推送到 Wiki"
-            >
-              {wikiPushing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-              {wikiPushing ? '推送中...' : '推送到 Wiki'}
-            </button>
+          {(onWikiPush || wikiPushHistory.length > 0) && (
+            <div className="flex flex-col items-end gap-1 shrink-0">
+              <div className="flex items-center gap-2">
+                {/* Last push badge */}
+                {wikiPushHistory.length > 0 && (
+                  <button
+                    onClick={() => setShowWikiHistory(v => !v)}
+                    className="flex items-center gap-1 text-[10px] font-mono text-muted-foreground hover:text-foreground transition-colors"
+                    title="查看推送历史"
+                  >
+                    {wikiPushHistory[0].status === 'success'
+                      ? <CheckCircle2 className="w-3 h-3 text-green-500 flex-shrink-0" />
+                      : <XCircle className="w-3 h-3 text-destructive flex-shrink-0" />
+                    }
+                    {new Date(wikiPushHistory[0].pushed_at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                    {showWikiHistory ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                  </button>
+                )}
+                {onWikiPush && (
+                  <button
+                    onClick={onWikiPush}
+                    disabled={wikiPushing}
+                    className="flex items-center gap-1.5 px-3 py-1.5 border border-border text-muted-foreground hover:border-primary hover:text-primary font-mono text-xs uppercase transition-colors disabled:opacity-50"
+                    title="将此报告推送到 Wiki"
+                  >
+                    {wikiPushing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                    {wikiPushing ? '推送中...' : '推送到 Wiki'}
+                  </button>
+                )}
+              </div>
+              {/* Push history dropdown */}
+              {showWikiHistory && wikiPushHistory.length > 0 && (
+                <div className="w-[300px] border border-border bg-card shadow-lg z-10">
+                  <div className="flex items-center gap-1.5 px-3 py-2 border-b border-border">
+                    <History className="w-3.5 h-3.5 text-primary" />
+                    <span className="font-mono text-xs text-muted-foreground uppercase">推送历史</span>
+                  </div>
+                  <div className="max-h-[200px] overflow-y-auto">
+                    {wikiPushHistory.map(record => (
+                      <div key={record.id} className="flex items-start gap-2 px-3 py-2 border-b border-border/50 last:border-0">
+                        {record.status === 'success'
+                          ? <CheckCircle2 className="w-3.5 h-3.5 text-green-500 flex-shrink-0 mt-0.5" />
+                          : <XCircle className="w-3.5 h-3.5 text-destructive flex-shrink-0 mt-0.5" />
+                        }
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-[10px] text-foreground">
+                              {record.pushed_by === 'hermes' ? 'Hermes' : '手动'}
+                            </span>
+                            <span className="font-mono text-[10px] text-muted-foreground">
+                              {new Date(record.pushed_at).toLocaleString('zh-CN')}
+                            </span>
+                          </div>
+                          {record.error_message && (
+                            <div className="text-[10px] text-destructive mt-0.5 truncate" title={record.error_message}>
+                              {record.error_message}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           )}
         </div>
         <div className="bg-background border border-border p-4 font-mono text-sm text-foreground/80">

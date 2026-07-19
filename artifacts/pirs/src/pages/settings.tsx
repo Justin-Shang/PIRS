@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useGetSettings, useUpdateSettings, useGenerateApiKey, useRevokeApiKey, useGetProfile, useUpdateProfile } from '@workspace/api-client-react';
-import { Key, Server, Clock, Plus, Trash2, Copy, Check, Brain, Save, X, UserCircle } from 'lucide-react';
+import { Key, Server, Clock, Plus, Trash2, Copy, Check, Brain, Edit2, Save, X, UserCircle } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 
 // ─── types ────────────────────────────────────────────────────────────────────

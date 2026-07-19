@@ -30,7 +30,7 @@ async function formatSettings(s: typeof settingsTable.$inferSelect) {
       enabled:      (hc.enabled      as boolean)  ?? false,
       endpoint_url: (hc.endpoint_url as string)   ?? "",
       auth_token:   (hc.auth_token   as string)
-                      ? maskKey(hc.auth_token as string)
+                      ? maskSecret(hc.auth_token as string)
                       : "",
       timeout_ms:   (hc.timeout_ms   as number)   ?? 30000,
       description:  (hc.description  as string)   ?? "",
@@ -38,7 +38,7 @@ async function formatSettings(s: typeof settingsTable.$inferSelect) {
       tenant_id:    (hc.tenant_id    as string)   ?? "default",
       wiki_url:     (hc.wiki_url     as string)   ?? "",
       wiki_token:   (hc.wiki_token   as string)
-                      ? maskKey(hc.wiki_token as string)
+                      ? maskSecret(hc.wiki_token as string)
                       : "",
     },
     tushare_token: s.tushareToken ? maskSecret(s.tushareToken) : null,

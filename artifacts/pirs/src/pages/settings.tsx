@@ -1360,6 +1360,13 @@ Content-Type: application/json
             </div>
           </div>
 
+          {/* Network requirement note */}
+          <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300 space-y-1">
+            <p><span className="font-bold">⚠ 网络要求（实时数据）：</span>AKShare / BaoStock / Tushare Pro 需要访问中国金融 API（东方财富、新浪财经、tushare.pro），Replit 开发沙箱可能无法连通。</p>
+            <p>建议 <strong>Publish → Autoscale</strong> 部署后使用，或自托管到国内 / 香港服务器。</p>
+            <p><strong>search_stocks 和 get_local_metrics 始终可用</strong>，不依赖外网。</p>
+          </div>
+
           {/* Claude Desktop config snippet */}
           <div>
             <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">Claude Desktop 配置示例</label>
@@ -1403,7 +1410,7 @@ Content-Type: application/json
                 <Copy className="w-3.5 h-3.5" />
               </button>
             </div>
-            <p className="text-[10px] text-muted-foreground mt-1">协议：Streamable HTTP · POST · 无状态</p>
+            <p className="text-[10px] text-muted-foreground mt-1">协议：Streamable HTTP · POST · 无状态 · 需 Bearer API-Key 认证</p>
           </div>
           <div>
             <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">认证</label>

@@ -63,7 +63,16 @@ def main():
 
     lg = bs.login()
     if lg.error_code != "0":
-        print(json.dumps({"error": f"BaoStock login failed: {lg.error_msg}"}))
+        # Distinguish network errors from auth errors
+        net_keywords = ("ConnectionError", "timeout", "connect", "network", "refused")
+        msg = lg.error_msg or ""
+        is_network = any(kw in msg.lower() for kw in net_keywords) or lg.error_code == "-1"
+        hint = (
+            " (网络不可达：BaoStock 需要访问 baostock.com，"
+            "请在能访问中国金融 API 的服务器上运行)"
+            if is_network else ""
+        )
+        print(json.dumps({"error": f"BaoStock 登录失败{hint}: {msg}"}))
         sys.exit(1)
 
     try:

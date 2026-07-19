@@ -502,6 +502,7 @@ export default function TongtianxiaoPage() {
   const [availableReports, setAvailableReports] = useState<ReportOption[]>([]);
   const [loadingReports, setLoadingReports] = useState(false);
   const [pendingResearch, setPendingResearch] = useState<PendingResearch[]>([]);
+  const [bannerExpanded, setBannerExpanded] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const readerRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null);
   const pendingResearchRef = useRef<PendingResearch[]>([]);
@@ -1129,9 +1130,35 @@ export default function TongtianxiaoPage() {
               )}
             </div>
 
-            {/* Research in-progress / error banners — one per tracked task for this conversation */}
-            {pendingResearch.filter(r => r.conversationId === activeId).map(item =>
-              item.status === 'error' ? (
+            {/* Research in-progress / error banners — collapsible when > 2 pending items */}
+            {(() => {
+              const convItems = pendingResearch.filter(r => r.conversationId === activeId);
+              const errorItems = convItems.filter(r => r.status === 'error');
+              const pendingItems = convItems.filter(r => !r.status || r.status === 'pending');
+              const COLLAPSE_THRESHOLD = 2;
+              const shouldCollapse = pendingItems.length > COLLAPSE_THRESHOLD;
+
+              // Single row renderer for a pending item
+              const renderPendingRow = (item: PendingResearch) => (
+                <div key={item.reportId} className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 flex items-center gap-3 shrink-0">
+                  <Loader2 className="w-3.5 h-3.5 text-amber-500 animate-spin shrink-0" />
+                  <div className="flex-1 min-w-0 font-mono text-xs text-amber-600 dark:text-amber-400">
+                    <span className="font-bold">{item.code}</span>
+                    {item.stockName && ` · ${item.stockName}`}
+                    {' '}研究进行中，完成后将自动关联到本次对话…
+                  </div>
+                  <button
+                    onClick={() => setPendingResearch(prev => prev.filter(r => r.reportId !== item.reportId))}
+                    className="text-muted-foreground hover:text-foreground shrink-0"
+                    title="取消追踪"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              );
+
+              // Single row renderer for an error item
+              const renderErrorRow = (item: PendingResearch) => (
                 <div key={item.reportId} className="border-b border-destructive/30 bg-destructive/5 px-4 py-2 flex items-center gap-3 shrink-0">
                   <X className="w-3.5 h-3.5 text-destructive shrink-0" />
                   <div className="flex-1 min-w-0 font-mono text-xs text-destructive">
@@ -1161,24 +1188,47 @@ export default function TongtianxiaoPage() {
                     <X className="w-3 h-3" />
                   </button>
                 </div>
-              ) : (
-                <div key={item.reportId} className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 flex items-center gap-3 shrink-0">
-                  <Loader2 className="w-3.5 h-3.5 text-amber-500 animate-spin shrink-0" />
-                  <div className="flex-1 min-w-0 font-mono text-xs text-amber-600 dark:text-amber-400">
-                    <span className="font-bold">{item.code}</span>
-                    {item.stockName && ` · ${item.stockName}`}
-                    {' '}研究进行中，完成后将自动关联到本次对话…
-                  </div>
-                  <button
-                    onClick={() => setPendingResearch(prev => prev.filter(r => r.reportId !== item.reportId))}
-                    className="text-muted-foreground hover:text-foreground shrink-0"
-                    title="取消追踪"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </div>
-              )
-            )}
+              );
+
+              return (
+                <>
+                  {/* Error items always shown individually */}
+                  {errorItems.map(renderErrorRow)}
+
+                  {/* Pending items: collapse when > 2 */}
+                  {shouldCollapse ? (
+                    <>
+                      {/* Summary row */}
+                      <div className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 flex items-center gap-3 shrink-0">
+                        <Loader2 className="w-3.5 h-3.5 text-amber-500 animate-spin shrink-0" />
+                        <button
+                          onClick={() => setBannerExpanded(v => !v)}
+                          className="flex-1 min-w-0 flex items-center gap-2 text-left font-mono text-xs text-amber-600 dark:text-amber-400 hover:text-amber-500 transition-colors"
+                        >
+                          <span className="font-bold">{pendingItems.length} 项研究进行中</span>
+                          <span className="opacity-60">· 完成后将自动关联到本次对话…</span>
+                          {bannerExpanded
+                            ? <ChevronDown className="w-3 h-3 shrink-0 ml-1" />
+                            : <ChevronRight className="w-3 h-3 shrink-0 ml-1" />
+                          }
+                        </button>
+                        <button
+                          onClick={() => setPendingResearch(prev => prev.filter(r => r.status === 'error' || r.conversationId !== activeId))}
+                          className="text-muted-foreground hover:text-foreground shrink-0"
+                          title="取消追踪全部"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                      {/* Expanded detail rows */}
+                      {bannerExpanded && pendingItems.map(renderPendingRow)}
+                    </>
+                  ) : (
+                    pendingItems.map(renderPendingRow)
+                  )}
+                </>
+              );
+            })()}
 
             {/* Message list */}
             <div className="flex-1 overflow-y-auto p-6 space-y-4">

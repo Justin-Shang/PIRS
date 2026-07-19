@@ -7,7 +7,7 @@ import {
   getGetResearchQueryKey,
   ResearchReport
 } from '@workspace/api-client-react';
-import { FileText, Loader2, Play, AlertCircle, RefreshCw, BarChart, FileJson, ChevronRight, ChevronLeft, MessageSquare, TrendingUp, Clock, ShieldAlert, Target, Quote } from 'lucide-react';
+import { FileText, Loader2, Play, AlertCircle, RefreshCw, BarChart, FileJson, ChevronRight, ChevronLeft, MessageSquare, TrendingUp, Clock, ShieldAlert, Target, Quote, Send } from 'lucide-react';
 import { formatMultiplier, formatPercent } from '@/lib/format';
 import { LineChart, Line, BarChart as ReBarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer } from 'recharts';
 import { AIChatPanel, type AIChatPanelHandle } from '@/components/chat/AIChatPanel';
@@ -84,6 +84,14 @@ export default function Research() {
     // Small delay to let panel open/render first if it was closed
     setTimeout(() => {
       chatPanelRef.current?.quoteIntoInput(quotedText);
+    }, 50);
+  };
+
+  const handleDirectSend = (message: string) => {
+    if (!chatOpen) setChatOpen(true);
+    // Small delay to let panel open/render first if it was closed
+    setTimeout(() => {
+      chatPanelRef.current?.sendMessage(message);
     }, 50);
   };
 
@@ -165,6 +173,7 @@ export default function Research() {
               report={activeReport}
               onResearchPrompt={activeReport.status === 'done' ? handleResearchPrompt : undefined}
               onQuoteSection={activeReport.status === 'done' ? handleQuoteIntoChat : undefined}
+              onDirectSend={activeReport.status === 'done' ? handleDirectSend : undefined}
             />
           )
         ) : (
@@ -214,10 +223,14 @@ interface ReportViewerProps {
   report: ResearchReport;
   onResearchPrompt?: (prompt: string) => void;
   onQuoteSection?: (text: string) => void;
+  onDirectSend?: (message: string) => void;
 }
 
-function ReportViewer({ report, onResearchPrompt, onQuoteSection }: ReportViewerProps) {
+function ReportViewer({ report, onResearchPrompt, onQuoteSection, onDirectSend }: ReportViewerProps) {
   const [selectionBubble, setSelectionBubble] = useState<SelectionBubble | null>(null);
+  const [bubbleExpanded, setBubbleExpanded] = useState(false);
+  const [bubbleInput, setBubbleInput] = useState('');
+  const bubbleInputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Detect text selection within the report container
@@ -226,11 +239,15 @@ function ReportViewer({ report, onResearchPrompt, onQuoteSection }: ReportViewer
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed) {
       setSelectionBubble(null);
+      setBubbleExpanded(false);
+      setBubbleInput('');
       return;
     }
     const selectedText = sel.toString().trim();
     if (!selectedText || selectedText.length < 2) {
       setSelectionBubble(null);
+      setBubbleExpanded(false);
+      setBubbleInput('');
       return;
     }
     // Ensure the selection is within our container
@@ -239,10 +256,14 @@ function ReportViewer({ report, onResearchPrompt, onQuoteSection }: ReportViewer
       const ancestor = range.commonAncestorContainer;
       if (!containerRef.current.contains(ancestor)) {
         setSelectionBubble(null);
+        setBubbleExpanded(false);
+        setBubbleInput('');
         return;
       }
       // Position bubble above the end of the selection
       const rect = range.getBoundingClientRect();
+      setBubbleExpanded(false);
+      setBubbleInput('');
       setSelectionBubble({
         text: selectedText,
         x: rect.left + rect.width / 2,
@@ -251,23 +272,72 @@ function ReportViewer({ report, onResearchPrompt, onQuoteSection }: ReportViewer
     }
   }, [onQuoteSection]);
 
+  // Focus the bubble input when it expands
+  useEffect(() => {
+    if (bubbleExpanded) {
+      setTimeout(() => bubbleInputRef.current?.focus(), 30);
+    }
+  }, [bubbleExpanded]);
+
   // Dismiss bubble when clicking outside or starting a new selection
   useEffect(() => {
     const handleMouseDown = (e: MouseEvent) => {
       // If clicking the bubble itself, don't dismiss (the click handler will fire)
       const bubbleEl = document.getElementById('selection-quote-bubble');
       if (bubbleEl && bubbleEl.contains(e.target as Node)) return;
+      // If bubble was expanded (user had started typing), fall back to fill-input behavior
+      if (bubbleExpanded && selectionBubble && onQuoteSection) {
+        onQuoteSection(selectionBubble.text);
+      }
       setSelectionBubble(null);
+      setBubbleExpanded(false);
+      setBubbleInput('');
     };
     document.addEventListener('mousedown', handleMouseDown);
     return () => document.removeEventListener('mousedown', handleMouseDown);
-  }, []);
+  }, [bubbleExpanded, selectionBubble, onQuoteSection]);
 
-  const handleBubbleQuote = () => {
-    if (!selectionBubble || !onQuoteSection) return;
-    onQuoteSection(selectionBubble.text);
+  // Expand the bubble to show the inline input form
+  const handleBubbleExpand = () => {
+    if (!selectionBubble) return;
+    setBubbleExpanded(true);
+  };
+
+  // Fallback: fill input box and dismiss
+  const dismissWithFallback = () => {
+    if (selectionBubble && onQuoteSection) {
+      onQuoteSection(selectionBubble.text);
+    }
     setSelectionBubble(null);
+    setBubbleExpanded(false);
+    setBubbleInput('');
     window.getSelection()?.removeAllRanges();
+  };
+
+  // Send directly from the bubble
+  const handleBubbleSend = () => {
+    if (!selectionBubble || !bubbleInput.trim()) return;
+    const formatted = `关于以下内容：\n\n> ${selectionBubble.text.trim()}\n\n${bubbleInput.trim()}`;
+    if (onDirectSend) {
+      onDirectSend(formatted);
+    } else if (onQuoteSection) {
+      onQuoteSection(selectionBubble.text);
+    }
+    setSelectionBubble(null);
+    setBubbleExpanded(false);
+    setBubbleInput('');
+    window.getSelection()?.removeAllRanges();
+  };
+
+  const handleBubbleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      if (bubbleInput.trim()) {
+        handleBubbleSend();
+      }
+    } else if (e.key === 'Escape') {
+      dismissWithFallback();
+    }
   };
 
   if (report.status === 'queued' || report.status === 'running') {
@@ -311,14 +381,49 @@ function ReportViewer({ report, onResearchPrompt, onQuoteSection }: ReportViewer
             zIndex: 50,
           }}
         >
-          <button
-            onMouseDown={(e) => e.preventDefault()} // prevent selection loss
-            onClick={handleBubbleQuote}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-card border border-primary/60 text-foreground text-[11px] font-mono shadow-lg hover:bg-primary/10 hover:border-primary transition-colors whitespace-nowrap"
-          >
-            <Quote className="w-3 h-3 text-primary flex-shrink-0" />
-            引用追问
-          </button>
+          {!bubbleExpanded ? (
+            /* Collapsed: single button */
+            <button
+              onMouseDown={(e) => e.preventDefault()} // prevent selection loss
+              onClick={handleBubbleExpand}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 bg-card border border-primary/60 text-foreground text-[11px] font-mono shadow-lg hover:bg-primary/10 hover:border-primary transition-colors whitespace-nowrap"
+            >
+              <Quote className="w-3 h-3 text-primary flex-shrink-0" />
+              引用追问
+            </button>
+          ) : (
+            /* Expanded: inline input form */
+            <div className="flex flex-col gap-1.5 bg-card border border-primary/60 shadow-lg p-2 min-w-[240px]">
+              {/* Quoted text preview */}
+              <div className="text-[10px] font-mono text-muted-foreground border-l-2 border-primary/40 pl-1.5 line-clamp-2 leading-relaxed">
+                {selectionBubble.text.length > 80
+                  ? selectionBubble.text.slice(0, 80) + '…'
+                  : selectionBubble.text}
+              </div>
+              {/* Input row */}
+              <div className="flex items-center gap-1.5">
+                <input
+                  ref={bubbleInputRef}
+                  type="text"
+                  value={bubbleInput}
+                  onChange={(e) => setBubbleInput(e.target.value)}
+                  onKeyDown={handleBubbleKeyDown}
+                  placeholder="输入你的问题…"
+                  className="flex-1 bg-background border border-border px-2 py-1 text-[11px] font-mono text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-primary transition-colors"
+                />
+                <button
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={handleBubbleSend}
+                  disabled={!bubbleInput.trim()}
+                  className="flex items-center justify-center w-6 h-6 bg-primary text-primary-foreground disabled:opacity-40 hover:bg-primary/90 transition-colors flex-shrink-0"
+                  title="发送 (Enter)"
+                >
+                  <Send className="w-3 h-3" />
+                </button>
+              </div>
+              <p className="text-[9px] font-mono text-muted-foreground/50">Esc 或点击外部 → 填入输入框</p>
+            </div>
+          )}
           {/* Small caret */}
           <div className="absolute left-1/2 -translate-x-1/2 top-full w-0 h-0 border-l-4 border-r-4 border-t-4 border-l-transparent border-r-transparent border-t-primary/60" />
         </div>

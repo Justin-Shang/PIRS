@@ -54,10 +54,12 @@ interface ToolCall {
 
 interface Message {
   id?: string;
-  role: 'user' | 'assistant';
+  role: 'user' | 'assistant' | 'system';
   content: string;
   streaming?: boolean;
   toolCalls?: ToolCall[];
+  /** Discriminates ephemeral system notice bubbles (not persisted to DB) */
+  systemKind?: 'research-pending' | 'research-done' | 'research-error';
 }
 
 // ── Report picker modal ──
@@ -477,6 +479,8 @@ interface PendingResearch {
   stockName?: string;
   /** The conversation ID to link the report to when complete */
   conversationId: string | null;
+  /** ID of the ephemeral system notice message injected into the message list */
+  noticeId: string;
 }
 
 export default function TongtianxiaoPage() {
@@ -598,9 +602,21 @@ export default function TongtianxiaoPage() {
               // best effort
             }
           }
+          // Update ephemeral notice to "completed"
+          setMessages(prev => prev.map(m =>
+            m.id === pendingResearch.noticeId
+              ? { ...m, content: `**${pendingResearch.code}** 研究已完成，报告已自动关联到本次对话`, systemKind: 'research-done' as const }
+              : m
+          ));
           setPendingResearch(null);
         } else if (data.status === 'error') {
           clearInterval(interval);
+          // Update ephemeral notice to "error"
+          setMessages(prev => prev.map(m =>
+            m.id === pendingResearch.noticeId
+              ? { ...m, content: `**${pendingResearch.code}** 研究分析失败，请稍后重试`, systemKind: 'research-error' as const }
+              : m
+          ));
           setPendingResearch(null);
         }
       } catch {
@@ -641,12 +657,22 @@ export default function TongtianxiaoPage() {
       if (!rr.ok) throw new Error('Research API error');
       const rd = await rr.json();
 
+      // Inject ephemeral system notice into the message list
+      const noticeId = `research-notice-${rd.id}`;
+      setMessages(prev => [...prev, {
+        id: noticeId,
+        role: 'system',
+        content: `已触发 **${code}** 的研究分析，预计 5 分钟完成，完成后将自动关联到本次对话…`,
+        systemKind: 'research-pending',
+      }]);
+
       // Set pending so polling starts
       setPendingResearch({
         reportId: rd.id,
         code,
         stockName: rd.stock_name,
         conversationId: convId,
+        noticeId,
       });
     } catch (err) {
       console.error('Failed to trigger research', err);
@@ -965,7 +991,7 @@ export default function TongtianxiaoPage() {
             <Bot className="w-3.5 h-3.5" /> AI 对话
           </span>
           <button
-            onClick={openReportPicker}
+            onClick={() => openReportPicker()}
             className="flex items-center gap-1 px-2 py-1 border border-primary text-primary hover:bg-primary/10 font-mono text-xs uppercase transition-colors"
             title="新建会话（可关联报告）"
           >
@@ -1033,7 +1059,7 @@ export default function TongtianxiaoPage() {
               <p className="text-muted-foreground text-sm mt-1">选择左侧会话，或新建一个开始对话</p>
             </div>
             <button
-              onClick={openReportPicker}
+              onClick={() => openReportPicker()}
               className="flex items-center gap-2 px-5 py-2.5 border border-primary text-primary hover:bg-primary/10 font-mono text-sm uppercase transition-colors"
             >
               <Plus className="w-4 h-4" /> 新建会话
@@ -1123,8 +1149,37 @@ export default function TongtianxiaoPage() {
                 messages.map((msg, i) => (
                   <div
                     key={msg.id || i}
-                    className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                    className={`flex ${
+                      msg.role === 'user'
+                        ? 'justify-end'
+                        : msg.role === 'system'
+                          ? 'justify-center'
+                          : 'justify-start'
+                    }`}
                   >
+                    {/* ── System notice bubble ── */}
+                    {msg.role === 'system' ? (
+                      <div className={`flex items-center gap-2 px-3 py-2 border font-mono text-xs max-w-[85%] ${
+                        msg.systemKind === 'research-done'
+                          ? 'border-primary/30 bg-primary/5 text-primary/80'
+                          : msg.systemKind === 'research-error'
+                            ? 'border-destructive/30 bg-destructive/5 text-destructive/80'
+                            : 'border-border/50 bg-muted/30 text-muted-foreground'
+                      }`}>
+                        {msg.systemKind === 'research-pending' && (
+                          <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                        )}
+                        {msg.systemKind === 'research-done' && (
+                          <CheckCircle2 className="w-3 h-3 shrink-0" />
+                        )}
+                        {msg.systemKind === 'research-error' && (
+                          <X className="w-3 h-3 shrink-0" />
+                        )}
+                        <span>
+                          <MarkdownContent content={msg.content} />
+                        </span>
+                      </div>
+                    ) : (
                     <div className={`max-w-[75%] ${msg.role === 'user' ? '' : 'w-full'}`}>
                       {/* Tool call cards (assistant only) */}
                       {msg.role === 'assistant' && msg.toolCalls && msg.toolCalls.length > 0 && (
@@ -1160,6 +1215,7 @@ export default function TongtianxiaoPage() {
                         </div>
                       )}
                     </div>
+                    )}
                   </div>
                 ))
               )}

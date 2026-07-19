@@ -57,6 +57,43 @@ function buildHermesHeaders(hc: HermesConfig, sessionKey: string): Record<string
 }
 
 /**
+ * Build the Wiki push tool description to inject into every Hermes session.
+ * This tells Hermes it can write research reports to the configured Wiki.
+ */
+function buildWikiToolPrompt(pirsBaseUrl: string): string {
+  return `# 可用工具：写入 Wiki
+
+你可以主动将研究报告或分析内容推送到 Wiki 知识库。当用户要求归档报告、写入 Wiki 或分享研究成果时，请调用以下接口：
+
+## POST ${pirsBaseUrl}/wiki/push
+
+**鉴权：** 在请求头中携带 PIRS Agent API Key：
+\`Authorization: Bearer <PIRS_AGENT_API_KEY>\`
+
+**请求体（JSON）：**
+
+方式一：直接推送已有研究报告（推荐）：
+\`\`\`json
+{
+  "report_id": "<报告ID>"
+}
+\`\`\`
+
+方式二：推送自定义内容：
+\`\`\`json
+{
+  "title": "报告标题",
+  "content": "Markdown 格式的正文内容"
+}
+\`\`\`
+
+**注意事项：**
+- PIRS Agent API Key 由管理员在 PIRS 设置页「Hermes Agent API Keys」处生成并提供给你
+- 推送成功时返回 \`{"ok": true}\`，失败时返回 \`{"ok": false, "error": "..."}\`
+- 如果用户未明确要求，不要自动推送；仅在用户确认后执行推送`;
+}
+
+/**
  * Build a context block from a research report to inject into Hermes as a system message.
  */
 async function buildReportContext(reportId: string): Promise<string | null> {
@@ -357,6 +394,13 @@ router.post("/tongtianxiao/conversations/:id/stream", async (req: Request, res: 
       logger.info({ conversationId, reportId: conv.reportId }, "Injected research report context into Hermes request");
     }
   }
+
+  // Always inject wiki push tool description so Hermes knows it can write to Wiki.
+  // Placed as the first system message so it is always visible regardless of conversation length.
+  const pirsBaseUrl = process.env.REPLIT_DEV_DOMAIN
+    ? `https://${process.env.REPLIT_DEV_DOMAIN}/api`
+    : `${hc.endpoint_url.replace(/\/v1.*$/, "")}/api`; // best-effort fallback
+  inputMessages.unshift({ role: "system", content: buildWikiToolPrompt(pirsBaseUrl) });
 
   // Try Runs API first, fall back to Responses API
   const baseUrl = hc.endpoint_url.replace(/\/$/, "");

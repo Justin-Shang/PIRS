@@ -807,6 +807,56 @@ export default function SettingsPage() {
           </div>
         </div>
 
+        {/* Hermes 调用示例 */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-mono text-muted-foreground uppercase">Hermes 调用示例（可复制给 Agent）</span>
+            <button
+              onClick={() => {
+                const firstKey = apiKeys[0]?.key_value ?? '<YOUR_PIRS_API_KEY>';
+                const domain = window.location.hostname;
+                const baseUrl = `https://${domain}/api`;
+                const example = `# 推送已有研究报告
+POST ${baseUrl}/wiki/push
+Authorization: Bearer ${firstKey}
+Content-Type: application/json
+
+{"report_id": "<report_id>"}
+
+# 推送自定义内容
+POST ${baseUrl}/wiki/push
+Authorization: Bearer ${firstKey}
+Content-Type: application/json
+
+{"title": "报告标题", "content": "Markdown 正文"}`;
+                navigator.clipboard.writeText(example).then(() => {
+                  setCopiedKey('wiki-example');
+                  setTimeout(() => setCopiedKey(null), 2000);
+                });
+              }}
+              className="flex items-center gap-1.5 px-2.5 py-1 border border-border text-muted-foreground hover:border-primary hover:text-primary font-mono text-[10px] uppercase transition-colors"
+            >
+              {copiedKey === 'wiki-example'
+                ? <><Check className="w-3 h-3 text-green-500" /><span className="text-green-500">已复制</span></>
+                : <><Copy className="w-3 h-3" /><span>复制</span></>}
+            </button>
+          </div>
+          <pre className="bg-muted/30 border border-border p-3 font-mono text-[11px] text-foreground/80 overflow-x-auto whitespace-pre leading-relaxed">
+{`POST /api/wiki/push
+Authorization: Bearer <PIRS_AGENT_API_KEY>
+Content-Type: application/json
+
+// 方式一：按报告 ID 推送（推荐）
+{ "report_id": "<report_id>" }
+
+// 方式二：推送自定义内容
+{ "title": "标题", "content": "Markdown 正文" }`}
+          </pre>
+          <p className="text-[10px] text-muted-foreground">
+            PIRS_AGENT_API_KEY 在下方「Hermes Agent API Keys」处生成。推送成功返回 <code className="bg-muted px-0.5">{"{ ok: true }"}</code>。
+          </p>
+        </div>
+
         <p className="text-xs text-muted-foreground">
           配置后可在报告页手动「推送到 Wiki」，或让 Hermes 通过 <code className="font-mono text-xs bg-muted px-1">POST /api/wiki/push</code>（API Key 鉴权）主动写入。
         </p>

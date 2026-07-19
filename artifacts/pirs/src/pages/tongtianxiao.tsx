@@ -149,9 +149,106 @@ function ReportPickerModal({
   );
 }
 
+// ── Tool name → Chinese label mapping ──
+const TOOL_LABELS: Record<string, string> = {
+  web_search: '联网搜索',
+  search: '联网搜索',
+  brave_search: '联网搜索',
+  google_search: '联网搜索',
+  code_interpreter: '代码执行',
+  python: '代码执行',
+  bash: '命令执行',
+  shell: '命令执行',
+  text_editor: '文件编辑',
+  str_replace_editor: '文件编辑',
+  read_file: '读取文件',
+  write_file: '写入文件',
+  computer: '电脑操作',
+  screenshot: '截图',
+  push_to_wiki: '推送 Wiki',
+};
+
+function getToolLabel(name: string): string {
+  return TOOL_LABELS[name] ?? TOOL_LABELS[name.toLowerCase()] ?? name;
+}
+
+// Produce a short text summary of the tool input for the collapsed header
+function summarizeInput(name: string, inputStr?: string): string {
+  if (!inputStr) return '';
+  try {
+    const input = JSON.parse(inputStr);
+    const lname = name.toLowerCase();
+    if (lname.includes('search')) {
+      const q = input.query ?? input.q ?? input.search_query ?? '';
+      return typeof q === 'string' ? q.slice(0, 80) : '';
+    }
+    if (lname === 'code_interpreter' || lname === 'python') {
+      const code: string = input.code ?? input.source ?? '';
+      return code ? code.split('\n')[0].slice(0, 80) : '';
+    }
+    if (lname === 'bash' || lname === 'shell') {
+      return String(input.command ?? input.cmd ?? '').slice(0, 80);
+    }
+    if (lname.includes('file') || lname.includes('editor')) {
+      return String(input.path ?? input.file_path ?? '').slice(0, 80);
+    }
+    if (lname === 'push_to_wiki') {
+      return String(input.title ?? input.page_title ?? '').slice(0, 80);
+    }
+    // Generic fallback: first string value
+    const firstStr = Object.values(input).find((v): v is string => typeof v === 'string');
+    return firstStr ? firstStr.slice(0, 80) : '';
+  } catch {
+    return inputStr.slice(0, 80);
+  }
+}
+
+// Produce a short text summary of the tool output for the collapsed header
+function summarizeOutput(name: string, outputStr?: string): string {
+  if (!outputStr) return '';
+  try {
+    const output = JSON.parse(outputStr);
+    const lname = name.toLowerCase();
+    if (lname.includes('search')) {
+      const results = Array.isArray(output)
+        ? output
+        : (output.results ?? output.organic ?? output.items ?? []);
+      if (Array.isArray(results) && results.length > 0) {
+        const first = results[0];
+        const title: string = first.title ?? first.name ?? '';
+        return `${results.length} 条结果${title ? ' · ' + title.slice(0, 40) : ''}`;
+      }
+      if (typeof output === 'string') return output.slice(0, 80);
+      return '无结果';
+    }
+    if (lname === 'code_interpreter' || lname === 'python') {
+      const out: string = output.stdout ?? output.output ?? output.result ?? '';
+      if (typeof out === 'string') return out.split('\n')[0].slice(0, 80);
+      return '';
+    }
+    if (lname === 'bash' || lname === 'shell') {
+      const out: string = output.stdout ?? output.output ?? output.result ?? '';
+      if (typeof out === 'string') return out.split('\n')[0].slice(0, 80);
+      return '';
+    }
+    if (typeof output === 'string') return output.slice(0, 80);
+    if (Array.isArray(output)) return `${output.length} 项结果`;
+    const firstStr = Object.values(output).find((v): v is string => typeof v === 'string');
+    return firstStr ? firstStr.slice(0, 80) : '';
+  } catch {
+    // Plain string output
+    const s = outputStr.trim();
+    return s.split('\n')[0].slice(0, 80);
+  }
+}
+
 // ── Tool call collapsible card ──
 function ToolCallCard({ call, onToggle }: { call: ToolCall; onToggle: () => void }) {
   const isDone = call.status === 'done';
+  const label = getToolLabel(call.name);
+  const inputSummary = summarizeInput(call.name, call.input);
+  const outputSummary = summarizeOutput(call.name, call.output);
+
   return (
     <div className="border border-border/60 bg-background/50 text-xs font-mono mt-2 first:mt-0">
       <button
@@ -164,7 +261,23 @@ function ToolCallCard({ call, onToggle }: { call: ToolCall; onToggle: () => void
           <Clock className="w-3 h-3 text-amber-500 shrink-0 animate-pulse" />
         )}
         <Wrench className="w-3 h-3 text-muted-foreground shrink-0" />
-        <span className="text-muted-foreground truncate flex-1">{call.name}</span>
+        {/* Chinese label */}
+        <span className="text-foreground/80 font-semibold shrink-0">{label}</span>
+        {/* Raw name if label differs */}
+        {label !== call.name && (
+          <span className="text-muted-foreground/50 shrink-0">({call.name})</span>
+        )}
+        {/* Inline summary when collapsed */}
+        {call.collapsed && (
+          <span className="text-muted-foreground truncate flex-1 min-w-0">
+            {isDone && outputSummary
+              ? <span className="text-foreground/60"> · {outputSummary}</span>
+              : inputSummary
+                ? <span> · {inputSummary}</span>
+                : null}
+          </span>
+        )}
+        {!call.collapsed && <span className="flex-1" />}
         {call.collapsed ? (
           <ChevronRight className="w-3 h-3 text-muted-foreground shrink-0" />
         ) : (
@@ -176,7 +289,11 @@ function ToolCallCard({ call, onToggle }: { call: ToolCall; onToggle: () => void
           {call.input && (
             <div>
               <div className="text-muted-foreground/60 text-[10px] uppercase mb-1">输入</div>
-              <pre className="text-muted-foreground whitespace-pre-wrap break-all leading-relaxed max-h-32 overflow-y-auto">
+              {/* Show human-readable summary first if available */}
+              {inputSummary && (
+                <div className="text-primary/80 mb-1 truncate">{inputSummary}</div>
+              )}
+              <pre className="text-muted-foreground whitespace-pre-wrap break-all leading-relaxed max-h-32 overflow-y-auto text-[11px]">
                 {tryPrettyJson(call.input)}
               </pre>
             </div>
@@ -184,7 +301,11 @@ function ToolCallCard({ call, onToggle }: { call: ToolCall; onToggle: () => void
           {call.output && (
             <div>
               <div className="text-muted-foreground/60 text-[10px] uppercase mb-1">输出</div>
-              <pre className="text-foreground/80 whitespace-pre-wrap break-all leading-relaxed max-h-48 overflow-y-auto">
+              {/* Show human-readable summary first if available */}
+              {outputSummary && (
+                <div className="text-foreground/70 mb-1 truncate">{outputSummary}</div>
+              )}
+              <pre className="text-foreground/80 whitespace-pre-wrap break-all leading-relaxed max-h-48 overflow-y-auto text-[11px]">
                 {tryPrettyJson(call.output)}
               </pre>
             </div>

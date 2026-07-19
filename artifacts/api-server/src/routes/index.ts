@@ -14,6 +14,7 @@ import stocksRouter from "./stocks";
 import chatRouter from "./chat";
 import tongtianxiaoRouter from "./tongtianxiao";
 import wikiRouter from "./wiki";
+import mcpRouter from "./mcp";
 
 const router: IRouter = Router();
 
@@ -32,5 +33,6 @@ router.use(stocksRouter);
 router.use(chatRouter);
 router.use(tongtianxiaoRouter);
 router.use(wikiRouter);
+router.use(mcpRouter);
 
 export default router;

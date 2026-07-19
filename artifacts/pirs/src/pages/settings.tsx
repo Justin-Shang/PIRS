@@ -1220,6 +1220,147 @@ Content-Type: application/json
         </div>
       </section>
 
+      {/* ── MCP 端点 ──────────────────────────────────── */}
+      <section className="border border-border bg-card p-6 space-y-4">
+        <h2 className="font-mono text-sm uppercase font-bold flex items-center gap-2">
+          <Plug className="w-4 h-4 text-primary" /> MCP 股票数据服务
+        </h2>
+        <p className="text-xs text-muted-foreground">
+          PIRS 内置 MCP（Model Context Protocol）服务端，支持 Hermes、Claude Desktop 等 MCP 客户端直接调用 A 股数据工具。
+        </p>
+        <div className="space-y-3 max-w-xl">
+          {/* Endpoint */}
+          <div>
+            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">MCP Endpoint</label>
+            <div className="flex items-center gap-2">
+              <code className="flex-1 bg-muted/50 border border-border px-3 py-2 font-mono text-xs text-foreground select-all">
+                {window.location.origin}/api/mcp
+              </code>
+              <button
+                onClick={() => { navigator.clipboard.writeText(`${window.location.origin}/api/mcp`); }}
+                className="p-2 border border-border text-muted-foreground hover:text-primary hover:border-primary transition-colors"
+                title="复制端点地址"
+              >
+                <Copy className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <p className="text-[10px] text-muted-foreground mt-1">协议：Streamable HTTP（POST）· 无状态模式</p>
+          </div>
+
+          {/* Auth */}
+          <div>
+            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">认证方式</label>
+            <code className="block bg-muted/50 border border-border px-3 py-2 font-mono text-xs text-foreground">
+              Authorization: Bearer &lt;API-Key&gt;
+            </code>
+            <p className="text-[10px] text-muted-foreground mt-1">在下方「Hermes Agent API Keys」中生成密钥。</p>
+          </div>
+
+          {/* Available tools */}
+          <div>
+            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">可用工具（6 个）</label>
+            <div className="border border-border divide-y divide-border text-xs font-mono">
+              {[
+                ['search_stocks',     '按代码/名称搜索 A 股（本地 DB）'],
+                ['get_local_metrics', '读取本地 DB 中的股票指标（快，可能非实时）'],
+                ['get_stock_data',    '拉取实时指标，source=auto|tushare|akshare|baostock'],
+                ['fetch_tushare',     'Tushare Pro（需配置 Token）'],
+                ['fetch_akshare',     'AKShare 免费数据（Python venv）'],
+                ['fetch_baostock',    'BaoStock 免费数据（Python venv）'],
+              ].map(([name, desc]) => (
+                <div key={name} className="flex items-start gap-3 px-3 py-2 hover:bg-muted/20">
+                  <span className="text-primary shrink-0 w-36">{name}</span>
+                  <span className="text-muted-foreground">{desc}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Claude Desktop config snippet */}
+          <div>
+            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">Claude Desktop 配置示例</label>
+            <pre className="bg-muted/50 border border-border px-3 py-2 font-mono text-[10px] text-foreground overflow-x-auto whitespace-pre">
+{`{
+  "mcpServers": {
+    "pirs-stock": {
+      "type": "http",
+      "url": "${window.location.origin}/api/mcp",
+      "headers": {
+        "Authorization": "Bearer <YOUR-API-KEY>"
+      }
+    }
+  }
+}`}
+            </pre>
+          </div>
+        </div>
+      </section>
+
+      {/* ── MCP 股票数据服务 ───────────────────────────── */}
+      <section className="border border-border bg-card p-6 space-y-4">
+        <h2 className="font-mono text-sm uppercase font-bold flex items-center gap-2">
+          <Plug className="w-4 h-4 text-primary" /> MCP 股票数据服务
+        </h2>
+        <p className="text-xs text-muted-foreground">
+          PIRS 内置 MCP（Model Context Protocol）服务端，支持 Hermes、Claude Desktop 等客户端直接调用 A 股数据工具（Tushare / AKShare / BaoStock）。
+        </p>
+        <div className="space-y-3 max-w-xl">
+          <div>
+            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">MCP Endpoint</label>
+            <div className="flex items-center gap-2">
+              <code className="flex-1 bg-muted/50 border border-border px-3 py-2 font-mono text-xs select-all">
+                {window.location.origin}/api/mcp
+              </code>
+              <button
+                onClick={() => navigator.clipboard.writeText(`${window.location.origin}/api/mcp`)}
+                className="p-2 border border-border text-muted-foreground hover:text-primary hover:border-primary transition-colors"
+                title="复制地址"
+              >
+                <Copy className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <p className="text-[10px] text-muted-foreground mt-1">协议：Streamable HTTP · POST · 无状态</p>
+          </div>
+          <div>
+            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">认证</label>
+            <code className="block bg-muted/50 border border-border px-3 py-2 font-mono text-xs">
+              Authorization: Bearer &lt;API-Key&gt;
+            </code>
+            <p className="text-[10px] text-muted-foreground mt-1">使用下方「Hermes Agent API Keys」中生成的密钥。</p>
+          </div>
+          <div>
+            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">可用工具（6 个）</label>
+            <div className="border border-border divide-y divide-border text-xs font-mono">
+              {([
+                ['search_stocks',     '按代码/名称搜索 A 股（本地 DB）'],
+                ['get_local_metrics', '读取本地 DB 股票指标（快，可能非实时）'],
+                ['get_stock_data',    '拉取实时指标，source=auto|tushare|akshare|baostock'],
+                ['fetch_tushare',     'Tushare Pro（需已配置 Token）'],
+                ['fetch_akshare',     'AKShare 免费数据'],
+                ['fetch_baostock',    'BaoStock 免费数据'],
+              ] as [string, string][]).map(([name, desc]) => (
+                <div key={name} className="flex items-start gap-3 px-3 py-1.5 hover:bg-muted/20">
+                  <span className="text-primary shrink-0 w-36">{name}</span>
+                  <span className="text-muted-foreground">{desc}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">Claude Desktop 配置示例</label>
+            <pre className="bg-muted/50 border border-border px-3 py-2 font-mono text-[10px] overflow-x-auto whitespace-pre">{`{
+  "mcpServers": {
+    "pirs-stock": {
+      "type": "http",
+      "url": "${window.location.origin}/api/mcp",
+      "headers": { "Authorization": "Bearer <YOUR-API-KEY>" }
+    }
+  }
+}`}</pre>
+          </div>
+        </div>
+      </section>
+
       {/* ── Agent API Keys ────────────────────────────── */}
       <section className="border border-border bg-card p-6 space-y-4">
         <div className="flex items-center justify-between">

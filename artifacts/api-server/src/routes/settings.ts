@@ -16,13 +16,14 @@ async function getOrCreateSettings() {
   return settings;
 }
 
-function maskKey(key: string) {
+function maskSecret(key: string) {
   return key.slice(0, 8) + "..." + key.slice(-4);
 }
 
 async function formatSettings(s: typeof settingsTable.$inferSelect) {
   const apiKeys = await db.select().from(apiKeysTable).where(isNull(apiKeysTable.revokedAt));
   const hc = (s.hermesConfig as Record<string, unknown>) || {};
+  const dsc = (s.dataSourceConfig as Record<string, unknown>) || {};
   return {
     llm_models: (s.llmModels as unknown[]) || [],
     hermes_config: {
@@ -40,7 +41,15 @@ async function formatSettings(s: typeof settingsTable.$inferSelect) {
                       ? maskKey(hc.wiki_token as string)
                       : "",
     },
-    tushare_token: s.tushareToken ? maskKey(s.tushareToken) : null,
+    tushare_token: s.tushareToken ? maskSecret(s.tushareToken) : null,
+    data_source_config: {
+      type:                (dsc.type                as string) || "none",
+      tushare_token:       (dsc.tushare_token       as string) ? maskSecret(dsc.tushare_token as string) : "",
+      custom_endpoint:     (dsc.custom_endpoint     as string) || "",
+      custom_token:        (dsc.custom_token        as string) ? maskSecret(dsc.custom_token as string) : "",
+      custom_method:       (dsc.custom_method       as string) || "GET",
+      custom_metrics_path: (dsc.custom_metrics_path as string) || "",
+    },
     cron_watchlist_refresh: s.cronWatchlistRefresh,
     cron_screening: s.cronScreening,
     api_keys: apiKeys
@@ -62,11 +71,33 @@ router.get("/settings", async (_req, res): Promise<void> => {
 
 router.put("/settings", async (req, res): Promise<void> => {
   await getOrCreateSettings();
-  const { llm_models, hermes_config, tushare_token, cron_watchlist_refresh, cron_screening, default_screening_framework_id } = req.body;
+  const { llm_models, hermes_config, tushare_token, data_source_config, cron_watchlist_refresh, cron_screening, default_screening_framework_id } = req.body;
 
   const updates: Record<string, unknown> = { updatedAt: new Date() };
   if (llm_models != null) updates.llmModels = llm_models;
   if (tushare_token !== undefined) updates.tushareToken = tushare_token;
+
+  if (data_source_config != null) {
+    const [existing] = await db.select().from(settingsTable).where(eq(settingsTable.id, "default"));
+    const prev = (existing?.dataSourceConfig as Record<string, unknown>) || {};
+
+    const isUnchangedSecret = (submitted: unknown, stored: unknown): boolean => {
+      if (!submitted) return true;
+      if (!stored) return false;
+      return String(submitted) === maskSecret(String(stored));
+    };
+
+    updates.dataSourceConfig = {
+      ...prev,
+      ...data_source_config,
+      tushare_token: isUnchangedSecret(data_source_config.tushare_token, prev.tushare_token)
+        ? (prev.tushare_token ?? "")
+        : data_source_config.tushare_token,
+      custom_token: isUnchangedSecret(data_source_config.custom_token, prev.custom_token)
+        ? (prev.custom_token ?? "")
+        : data_source_config.custom_token,
+    };
+  }
   if (cron_watchlist_refresh != null) updates.cronWatchlistRefresh = cron_watchlist_refresh;
   if (cron_screening != null) updates.cronScreening = cron_screening;
   if (default_screening_framework_id !== undefined) updates.defaultScreeningFrameworkId = default_screening_framework_id;

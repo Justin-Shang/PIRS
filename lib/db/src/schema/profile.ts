@@ -15,6 +15,7 @@ export const settingsTable = pgTable("settings", {
   llmModels: jsonb("llm_models").notNull().default([]),
   hermesConfig: jsonb("hermes_config").notNull().default({}),
   tushareToken: text("tushare_token"),
+  dataSourceConfig: jsonb("data_source_config").notNull().default({}),
   cronWatchlistRefresh: text("cron_watchlist_refresh").notNull().default("0 8 * * *"),
   cronScreening: text("cron_screening").notNull().default("0 8 * * 1"),
   defaultScreeningFrameworkId: text("default_screening_framework_id"),

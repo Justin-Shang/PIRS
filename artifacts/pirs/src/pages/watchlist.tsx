@@ -1,8 +1,9 @@
-import { useGetWatchlist, useRemoveFromWatchlist } from '@workspace/api-client-react';
+import { useGetWatchlist, useRemoveFromWatchlist, useSyncStock, useBatchSyncStocks } from '@workspace/api-client-react';
 import { formatPercent, formatMultiplier, formatMarketCap } from '@/lib/format';
-import { ArrowUp, ArrowDown, Minus, Trash2, Search, ExternalLink } from 'lucide-react';
+import { ArrowUp, ArrowDown, Minus, Trash2, Search, ExternalLink, RefreshCw } from 'lucide-react';
 import { useState, useCallback, useRef } from 'react';
 import { Link } from 'wouter';
+import { useToast } from '@/hooks/use-toast';
 import { AIChatPanel, type AIChatPanelHandle } from '@/components/chat/AIChatPanel';
 
 interface StockContext {
@@ -31,7 +32,11 @@ const METRIC_PROMPTS: Record<string, (name: string, value: string) => string> = 
 export default function Watchlist() {
   const { data: watchlist, isLoading, refetch } = useGetWatchlist();
   const removeMutation = useRemoveFromWatchlist();
+  const syncMutation = useSyncStock();
+  const batchSyncMutation = useBatchSyncStocks();
+  const { toast } = useToast();
   const [search, setSearch] = useState('');
+  const [syncingCode, setSyncingCode] = useState<string | null>(null);
   const [selectedStock, setSelectedStock] = useState<StockContext | null>(null);
   const chatPanelRef = useRef<AIChatPanelHandle>(null);
 
@@ -76,6 +81,34 @@ export default function Watchlist() {
   const handleClearStock = useCallback(() => {
     setSelectedStock(null);
   }, []);
+
+  const handleSyncStock = async (e: React.MouseEvent, code: string) => {
+    e.stopPropagation();
+    setSyncingCode(code);
+    try {
+      await syncMutation.mutateAsync(code);
+      toast({ title: `${code} 数据已更新` });
+      refetch();
+    } catch (err: unknown) {
+      const msg = (err as { message?: string })?.message || '同步失败';
+      toast({ title: `${code} 同步失败`, description: msg, variant: 'destructive' });
+    } finally {
+      setSyncingCode(null);
+    }
+  };
+
+  const handleBatchSync = async () => {
+    const codes = filteredWatchlist.map(s => s.code);
+    if (codes.length === 0) return;
+    try {
+      const result = await batchSyncMutation.mutateAsync(codes);
+      toast({ title: `批量同步完成：${result.succeeded}/${result.total} 成功` });
+      refetch();
+    } catch (err: unknown) {
+      const msg = (err as { message?: string })?.message || '批量同步失败';
+      toast({ title: '批量同步失败', description: msg, variant: 'destructive' });
+    }
+  };
 
   const getStatusIcon = (status: string) => {
     if (status === 'improving') return <ArrowUp className="w-4 h-4 text-green-500" />;
@@ -146,6 +179,15 @@ export default function Watchlist() {
                 className="bg-card border border-border pl-9 pr-4 py-1.5 text-sm font-mono focus:outline-none focus:border-primary transition-colors w-52"
               />
             </div>
+            <button
+              onClick={handleBatchSync}
+              disabled={batchSyncMutation.isPending || filteredWatchlist.length === 0}
+              className="flex items-center gap-1.5 px-3 py-1.5 border border-border text-sm font-mono text-muted-foreground hover:text-primary hover:border-primary transition-colors disabled:opacity-50"
+              title="从数据源批量更新所有股票行情"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${batchSyncMutation.isPending ? 'animate-spin' : ''}`} />
+              {batchSyncMutation.isPending ? '同步中...' : '同步数据'}
+            </button>
           </div>
         </div>
 
@@ -251,6 +293,14 @@ export default function Watchlist() {
                           />
                           <td className="px-4 py-3 text-right" onClick={e => e.stopPropagation()}>
                             <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                              <button
+                                onClick={(e) => handleSyncStock(e, item.code)}
+                                disabled={syncingCode === item.code}
+                                className="p-1.5 text-muted-foreground hover:text-primary transition-colors border border-transparent hover:border-border disabled:opacity-50"
+                                title="从数据源更新行情"
+                              >
+                                <RefreshCw className={`w-4 h-4 ${syncingCode === item.code ? 'animate-spin' : ''}`} />
+                              </button>
                               <Link
                                 href={`/research?code=${item.code}`}
                                 className="p-1.5 text-muted-foreground hover:text-primary transition-colors border border-transparent hover:border-border"

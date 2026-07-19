@@ -20,6 +20,17 @@ type HermesConfig = {
 
 type TestResult = { ok: boolean; latency_ms?: number; error?: string; status?: number } | null;
 
+type DataSourceType = "none" | "tushare" | "akshare" | "baostock" | "custom_api" | "hermes";
+
+type DataSourceConfig = {
+  type: DataSourceType;
+  tushare_token: string;
+  custom_endpoint: string;
+  custom_token: string;
+  custom_method: "GET" | "POST";
+  custom_metrics_path: string;
+};
+
 type LlmModel = {
   id: string;
   label: string;
@@ -344,6 +355,10 @@ export default function SettingsPage() {
   const { toast } = useToast();
 
   const [tushareToken, setTushareToken] = useState('');
+  const [dataSource, setDataSource] = useState<DataSourceConfig>({
+    type: 'none', tushare_token: '', custom_endpoint: '', custom_token: '', custom_method: 'GET', custom_metrics_path: '',
+  });
+  const [dsTokenEditing, setDsTokenEditing] = useState(false);
   const [cronWatchlist, setCronWatchlist] = useState('');
   const [cronScreening, setCronScreening] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -381,6 +396,15 @@ export default function SettingsPage() {
   useEffect(() => {
     if (settings) {
       setTushareToken(settings.tushare_token || '');
+      const dsc = (settings as any).data_source_config as DataSourceConfig | undefined;
+      if (dsc) setDataSource({
+        type:                dsc.type                || 'none',
+        tushare_token:       dsc.tushare_token       || '',
+        custom_endpoint:     dsc.custom_endpoint     || '',
+        custom_token:        dsc.custom_token        || '',
+        custom_method:       dsc.custom_method       || 'GET',
+        custom_metrics_path: dsc.custom_metrics_path || '',
+      });
       setCronWatchlist(settings.cron_watchlist_refresh || '');
       setCronScreening(settings.cron_screening || '');
       const hc = (settings as any).hermes_config as HermesConfig | undefined;
@@ -504,13 +528,14 @@ export default function SettingsPage() {
     try {
       await updateMutation.mutateAsync({
         data: {
-          tushare_token: tushareToken,
+          data_source_config: dataSource,
           cron_watchlist_refresh: cronWatchlist,
           cron_screening: cronScreening,
         },
       });
       toast({ title: '配置已保存' });
       refetch();
+      setDsTokenEditing(false);
     } catch {
       toast({ title: '保存失败', variant: 'destructive' });
     }
@@ -984,20 +1009,118 @@ Content-Type: application/json
       {/* ── 数据源配置 ────────────────────────────────── */}
       <section className="border border-border bg-card p-6 space-y-4">
         <h2 className="font-mono text-sm uppercase font-bold flex items-center gap-2">
-          <Server className="w-4 h-4 text-primary" /> 数据源配置
+          <Server className="w-4 h-4 text-primary" /> A 股数据源
         </h2>
         <div className="max-w-lg space-y-4">
+          {/* Provider selector */}
           <div>
-            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">Tushare Token</label>
-            <input
-              type="password"
-              value={tushareToken}
-              onChange={e => setTushareToken(e.target.value)}
+            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">数据来源</label>
+            <select
+              value={dataSource.type}
+              onChange={e => setDataSource(d => ({ ...d, type: e.target.value as DataSourceType, }))}
               className="w-full bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary"
-              placeholder="输入 Tushare API Token"
-            />
-            <p className="text-[10px] text-muted-foreground mt-1">配置后可获取 A 股实时行情与财务数据。</p>
+            >
+              <option value="none">不使用外部数据源（仅本地种子数据）</option>
+              <option value="tushare">Tushare（Token 认证）</option>
+              <option value="akshare">AKShare（免费，无需 Token）</option>
+              <option value="baostock">BaoStock（免费，无需 Token）</option>
+              <option value="custom_api">自定义 HTTP API</option>
+              <option value="hermes">通过 Hermes Agent 拉取</option>
+            </select>
           </div>
+
+          {/* Tushare token */}
+          {dataSource.type === 'tushare' && (
+            <div>
+              <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">Tushare Token</label>
+              <div className="flex gap-2">
+                <input
+                  type={dsTokenEditing ? 'text' : 'password'}
+                  value={dataSource.tushare_token}
+                  onChange={e => setDataSource(d => ({ ...d, tushare_token: e.target.value }))}
+                  onFocus={() => setDsTokenEditing(true)}
+                  className="flex-1 bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary"
+                  placeholder="输入 Tushare API Token"
+                />
+              </div>
+              <p className="text-[10px] text-muted-foreground mt-1">
+                注册地址：<a href="https://tushare.pro/register" target="_blank" rel="noreferrer" className="text-primary underline">tushare.pro</a>，登录后在个人中心获取 Token。
+              </p>
+            </div>
+          )}
+
+          {/* AKShare info */}
+          {dataSource.type === 'akshare' && (
+            <p className="text-xs text-muted-foreground bg-muted/40 border border-border px-3 py-2">
+              AKShare 为免费开源库，无需配置 Token。服务端将在后台通过 Python 调用 AKShare 接口拉取数据，首次调用可能需要 10–30 秒。
+            </p>
+          )}
+
+          {/* BaoStock info */}
+          {dataSource.type === 'baostock' && (
+            <p className="text-xs text-muted-foreground bg-muted/40 border border-border px-3 py-2">
+              BaoStock 为免费数据平台，无需配置 Token。服务端将通过 Python 调用 BaoStock API 拉取数据，支持历史财务与行情数据。
+            </p>
+          )}
+
+          {/* Custom API */}
+          {dataSource.type === 'custom_api' && (
+            <div className="space-y-3">
+              <div>
+                <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">Endpoint URL</label>
+                <input
+                  type="text"
+                  value={dataSource.custom_endpoint}
+                  onChange={e => setDataSource(d => ({ ...d, custom_endpoint: e.target.value }))}
+                  className="w-full bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary"
+                  placeholder="https://your-api.com/stocks/{code}/metrics"
+                />
+                <p className="text-[10px] text-muted-foreground mt-1">URL 中的 <code className="font-mono bg-muted px-1">{'{code}'}</code> 会被替换为 6 位股票代码。</p>
+              </div>
+              <div className="flex gap-3">
+                <div className="flex-1">
+                  <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">请求方式</label>
+                  <select
+                    value={dataSource.custom_method}
+                    onChange={e => setDataSource(d => ({ ...d, custom_method: e.target.value as 'GET' | 'POST' }))}
+                    className="w-full bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary"
+                  >
+                    <option value="GET">GET</option>
+                    <option value="POST">POST</option>
+                  </select>
+                </div>
+                <div className="flex-1">
+                  <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">数据路径（可选）</label>
+                  <input
+                    type="text"
+                    value={dataSource.custom_metrics_path}
+                    onChange={e => setDataSource(d => ({ ...d, custom_metrics_path: e.target.value }))}
+                    className="w-full bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary"
+                    placeholder="data.metrics"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">Bearer Token（可选）</label>
+                <input
+                  type={dsTokenEditing ? 'text' : 'password'}
+                  value={dataSource.custom_token}
+                  onChange={e => setDataSource(d => ({ ...d, custom_token: e.target.value }))}
+                  onFocus={() => setDsTokenEditing(true)}
+                  className="w-full bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary"
+                  placeholder="Authorization Bearer Token"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Hermes info */}
+          {dataSource.type === 'hermes' && (
+            <p className="text-xs text-muted-foreground bg-muted/40 border border-border px-3 py-2">
+              使用上方配置的 Hermes Agent 拉取股票数据。Hermes 将以 JSON 格式返回财务指标，数据质量取决于 Hermes 的知识库。需先确保 Hermes 配置已启用。
+            </p>
+          )}
+
           <button
             onClick={handleSaveSystem}
             disabled={updateMutation.isPending}

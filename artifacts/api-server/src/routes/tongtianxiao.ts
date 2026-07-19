@@ -251,6 +251,70 @@ router.get("/tongtianxiao/conversations", async (_req: Request, res: ExpressResp
   }
 });
 
+// PATCH /tongtianxiao/conversations/:id — update report association
+router.patch("/tongtianxiao/conversations/:id", async (req: Request, res: ExpressResponse): Promise<void> => {
+  const id = String(req.params.id);
+  try {
+    const [conv] = await db
+      .select()
+      .from(hermesConversationsTable)
+      .where(eq(hermesConversationsTable.id, id));
+    if (!conv) {
+      res.status(404).json({ error: "Conversation not found" });
+      return;
+    }
+
+    // Accept reportId (or null to remove), stockCode, stockName from body
+    const { reportId } = req.body as { reportId?: string | null };
+
+    // If reportId is provided (or explicitly null), resolve stock info
+    let stockCode: string | null = conv.stockCode;
+    let stockName: string | null = conv.stockName;
+    let resolvedReportId: string | null = conv.reportId;
+
+    if ("reportId" in req.body) {
+      resolvedReportId = reportId ?? null;
+      if (resolvedReportId) {
+        const [report] = await db
+          .select({ code: researchReportsTable.code, stockName: researchReportsTable.stockName })
+          .from(researchReportsTable)
+          .where(eq(researchReportsTable.id, resolvedReportId));
+        if (report) {
+          stockCode = report.code;
+          stockName = report.stockName;
+        }
+      } else {
+        // Removing report association
+        stockCode = null;
+        stockName = null;
+      }
+    }
+
+    const [updated] = await db
+      .update(hermesConversationsTable)
+      .set({
+        reportId: resolvedReportId,
+        stockCode,
+        stockName,
+        // Reset injection flag so next turn re-injects the new report context
+        reportContextInjected: false,
+        updatedAt: new Date(),
+      })
+      .where(eq(hermesConversationsTable.id, id))
+      .returning();
+
+    res.json({
+      id: updated.id,
+      reportId: updated.reportId,
+      stockCode: updated.stockCode,
+      stockName: updated.stockName,
+    });
+  } catch (err) {
+    logger.error({ err }, "Failed to update conversation");
+    res.status(500).json({ error: "Failed to update conversation" });
+  }
+});
+
 // GET /tongtianxiao/conversations/:id — get single conversation (for report banner)
 router.get("/tongtianxiao/conversations/:id", async (req: Request, res: ExpressResponse): Promise<void> => {
   const id = String(req.params.id);
@@ -383,15 +447,21 @@ router.post("/tongtianxiao/conversations/:id/stream", async (req: Request, res: 
     content: m.content,
   }));
 
-  // If this conversation is linked to a research report, inject context as a system message
-  // at the top (only on the first user turn, i.e. when there's exactly 1 user message in history)
-  const userMessages = history.filter((m) => m.role === "user");
-  if (conv.reportId && userMessages.length === 1) {
+  // If this conversation is linked to a research report and context hasn't been injected yet
+  // (either first turn, or report was switched via PATCH which resets reportContextInjected),
+  // inject it as a system message.
+  if (conv.reportId && !conv.reportContextInjected) {
     const reportContext = await buildReportContext(conv.reportId);
     if (reportContext) {
       // Prepend as system message for Runs/Responses API
       inputMessages.unshift({ role: "system", content: reportContext });
       logger.info({ conversationId, reportId: conv.reportId }, "Injected research report context into Hermes request");
+      // Mark as injected so subsequent turns don't re-inject
+      await db
+        .update(hermesConversationsTable)
+        .set({ reportContextInjected: true })
+        .where(eq(hermesConversationsTable.id, conversationId));
+      conv.reportContextInjected = true;
     }
   }
 

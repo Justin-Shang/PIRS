@@ -4,7 +4,7 @@ import { Link } from 'wouter';
 import {
   Bot, Plus, Send, Square, MessageSquare, Loader2,
   ChevronDown, ChevronRight, Wrench, CheckCircle2, Clock,
-  FileText, X, Search, ExternalLink,
+  FileText, X, Search, ExternalLink, RefreshCw,
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
@@ -406,6 +406,7 @@ export default function TongtianxiaoPage() {
   const [loadingConvs, setLoadingConvs] = useState(true);
   const [loadingMsgs, setLoadingMsgs] = useState(false);
   const [showReportPicker, setShowReportPicker] = useState(false);
+  const [reportPickerMode, setReportPickerMode] = useState<'new' | 'switch'>('new');
   const [availableReports, setAvailableReports] = useState<ReportOption[]>([]);
   const [loadingReports, setLoadingReports] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -466,19 +467,19 @@ export default function TongtianxiaoPage() {
   }, [messages]);
 
   // Load available reports when picker is opened
-  const openReportPicker = async () => {
+  const openReportPicker = async (mode: 'new' | 'switch' = 'new') => {
+    setReportPickerMode(mode);
     setShowReportPicker(true);
-    if (availableReports.length === 0) {
-      setLoadingReports(true);
-      try {
-        const r = await apiFetch('/tongtianxiao/reports');
-        const data = await r.json();
-        setAvailableReports(Array.isArray(data) ? data : []);
-      } catch {
-        setAvailableReports([]);
-      } finally {
-        setLoadingReports(false);
-      }
+    // Always refresh report list when opening
+    setLoadingReports(true);
+    try {
+      const r = await apiFetch('/tongtianxiao/reports');
+      const data = await r.json();
+      setAvailableReports(Array.isArray(data) ? data : []);
+    } catch {
+      setAvailableReports([]);
+    } finally {
+      setLoadingReports(false);
     }
   };
 
@@ -503,7 +504,28 @@ export default function TongtianxiaoPage() {
 
   const handleReportSelected = async (report: ReportOption | null) => {
     setShowReportPicker(false);
-    await handleNewConversation(report?.id);
+    if (reportPickerMode === 'switch' && activeId) {
+      // PATCH existing conversation with new report
+      try {
+        const r = await apiFetch(`/tongtianxiao/conversations/${activeId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ reportId: report?.id ?? null }),
+        });
+        const updated = await r.json();
+        setActiveConv(prev => prev ? {
+          ...prev,
+          reportId: updated.reportId ?? null,
+          stockCode: updated.stockCode ?? null,
+          stockName: updated.stockName ?? null,
+        } : prev);
+        // Also refresh the sidebar so stock badge updates
+        loadConversations();
+      } catch (err) {
+        console.error('Failed to switch report', err);
+      }
+    } else {
+      await handleNewConversation(report?.id);
+    }
   };
 
   const handleStop = async () => {
@@ -840,26 +862,48 @@ export default function TongtianxiaoPage() {
         ) : (
           <>
             {/* Report context banner */}
-            {activeConv?.reportId && (
-              <div className="border-b border-border bg-primary/5 px-4 py-2.5 flex items-center gap-3 shrink-0">
-                <FileText className="w-3.5 h-3.5 text-primary/70 shrink-0" />
-                <div className="flex-1 min-w-0">
-                  <span className="font-mono text-xs text-muted-foreground">已关联研究报告 · </span>
-                  {activeConv.stockCode && (
-                    <span className="font-mono text-xs font-bold text-primary mr-1">{activeConv.stockCode}</span>
-                  )}
-                  {activeConv.stockName && (
-                    <span className="font-mono text-xs text-foreground">{activeConv.stockName}</span>
-                  )}
-                  <span className="font-mono text-xs text-muted-foreground"> · Agent 回答将基于报告数据</span>
-                </div>
-                <Link href={`/research/${activeConv.reportId}`}>
-                  <button className="flex items-center gap-1 text-primary hover:text-primary/70 transition-colors font-mono text-[10px] uppercase shrink-0">
-                    <ExternalLink className="w-3 h-3" /> 查看报告
+            <div className="border-b border-border bg-primary/5 px-4 py-2 flex items-center gap-3 shrink-0 min-h-[40px]">
+              <FileText className="w-3.5 h-3.5 text-primary/50 shrink-0" />
+              {activeConv?.reportId ? (
+                <>
+                  <div className="flex-1 min-w-0 flex items-center gap-1.5 flex-wrap">
+                    <span className="font-mono text-xs text-muted-foreground">已关联</span>
+                    {activeConv.stockCode && (
+                      <span className="font-mono text-xs font-bold text-primary">{activeConv.stockCode}</span>
+                    )}
+                    {activeConv.stockName && (
+                      <span className="font-mono text-xs text-foreground">{activeConv.stockName}</span>
+                    )}
+                    <span className="font-mono text-xs text-muted-foreground">· Agent 将基于报告数据回答</span>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <Link href={`/research/${activeConv.reportId}`}>
+                      <button className="flex items-center gap-1 text-primary hover:text-primary/70 transition-colors font-mono text-[10px] uppercase">
+                        <ExternalLink className="w-3 h-3" /> 查看
+                      </button>
+                    </Link>
+                    <button
+                      onClick={() => openReportPicker('switch')}
+                      className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors font-mono text-[10px] uppercase"
+                      title="切换关联的研究报告"
+                    >
+                      <RefreshCw className="w-3 h-3" /> 更换报告
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <span className="flex-1 font-mono text-xs text-muted-foreground/60">未关联研究报告</span>
+                  <button
+                    onClick={() => openReportPicker('switch')}
+                    className="flex items-center gap-1 text-primary hover:text-primary/70 transition-colors font-mono text-[10px] uppercase shrink-0"
+                    title="关联一份研究报告"
+                  >
+                    <Plus className="w-3 h-3" /> 关联报告
                   </button>
-                </Link>
-              </div>
-            )}
+                </>
+              )}
+            </div>
 
             {/* Message list */}
             <div className="flex-1 overflow-y-auto p-6 space-y-4">

@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 export const hermesConversationsTable = pgTable("hermes_conversations", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -10,6 +10,9 @@ export const hermesConversationsTable = pgTable("hermes_conversations", {
   reportId: text("report_id"),
   stockCode: text("stock_code"),
   stockName: text("stock_name"),
+  // Tracks whether the current report's context has been injected into Hermes.
+  // Reset to false when the report is switched via PATCH so next turn re-injects.
+  reportContextInjected: boolean("report_context_injected").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

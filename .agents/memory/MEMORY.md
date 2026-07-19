@@ -1,0 +1,1 @@
+- [PIRS Architecture](pirs-arch.md) — full-stack A-share investment research system; backend, schema, design all complete

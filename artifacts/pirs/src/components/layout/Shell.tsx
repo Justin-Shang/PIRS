@@ -1,0 +1,74 @@
+import { Link, useLocation } from 'wouter';
+import { 
+  LayoutDashboard, 
+  List, 
+  Search, 
+  BookOpen, 
+  Network, 
+  User, 
+  Settings
+} from 'lucide-react';
+
+const NAV_ITEMS = [
+  { href: '/', label: 'Dashboard', icon: LayoutDashboard },
+  { href: '/watchlist', label: 'Watchlist', icon: List },
+  { href: '/screen', label: 'Screening', icon: Search },
+  { href: '/research', label: 'Deep Research', icon: BookOpen },
+  { href: '/frameworks', label: 'Frameworks', icon: Network },
+  { href: '/profile', label: 'Profile', icon: User },
+  { href: '/settings', label: 'Settings', icon: Settings },
+];
+
+export function Shell({ children }: { children: React.ReactNode }) {
+  const [location] = useLocation();
+
+  return (
+    <div className="flex h-screen w-full bg-background overflow-hidden text-sm">
+      {/* Sidebar */}
+      <div className="w-64 border-r border-border bg-sidebar flex flex-col shrink-0">
+        <div className="h-16 flex items-center px-6 border-b border-border shrink-0">
+          <div className="flex items-center gap-2 text-primary font-mono font-bold tracking-tight text-lg">
+            <div className="w-2 h-4 bg-primary" />
+            PIRS<span className="text-muted-foreground/50 text-xs ml-2 font-sans tracking-normal">AGENT TERMINAL</span>
+          </div>
+        </div>
+        
+        <div className="flex-1 overflow-y-auto py-4 px-3 flex flex-col gap-1">
+          {NAV_ITEMS.map((item) => {
+            const isActive = location === item.href || (item.href !== '/' && location.startsWith(item.href));
+            return (
+              <Link 
+                key={item.href} 
+                href={item.href}
+                className={`flex items-center gap-3 px-3 py-2 transition-colors ${
+                  isActive 
+                    ? 'bg-primary/10 text-primary' 
+                    : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
+                }`}
+              >
+                <item.icon className="w-4 h-4" />
+                <span className="font-medium">{item.label}</span>
+              </Link>
+            );
+          })}
+        </div>
+        
+        <div className="p-4 border-t border-border shrink-0">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span className="font-mono">SYS: ONLINE</span>
+            <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
+          </div>
+        </div>
+      </div>
+
+      {/* Main Content */}
+      <div className="flex-1 flex flex-col overflow-hidden relative">
+        {/* Top ambient noise/glow for terminal feel */}
+        <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-primary/5 via-background to-background" />
+        <div className="flex-1 overflow-y-auto p-6 z-10 relative">
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}

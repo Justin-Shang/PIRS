@@ -3,20 +3,40 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: PIRS Personal Investment Research System API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: dashboard
+    description: Dashboard and watchlist monitoring
+  - name: screening
+    description: Full-market stock screening
+  - name: research
+    description: Deep research pipeline
+  - name: frameworks
+    description: Investment framework management
+  - name: watchlist
+    description: Watchlist management
+  - name: groups
+    description: Stock group management
+  - name: alerts
+    description: Alert management
+  - name: history
+    description: Analysis history
+  - name: profile
+    description: User profile
+  - name: settings
+    description: System settings
+
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +44,669 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  # ─── Dashboard ──────────────────────────────────────────────
+  /dashboard:
+    get:
+      operationId: getDashboard
+      tags: [dashboard]
+      summary: Get dashboard data including watchlist status and alerts
+      responses:
+        "200":
+          description: Dashboard data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardData"
+
+  # ─── Screening ──────────────────────────────────────────────
+  /screen:
+    post:
+      operationId: runScreening
+      tags: [screening]
+      summary: Run full-market stock screening
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScreeningInput"
+      responses:
+        "200":
+          description: Screening results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScreeningResult"
+
+  /candidates:
+    get:
+      operationId: getCandidates
+      tags: [screening]
+      summary: Get candidate pool
+      parameters:
+        - name: group_id
+          in: query
+          schema:
+            type: ["string", "null"]
+        - name: framework_id
+          in: query
+          schema:
+            type: ["string", "null"]
+      responses:
+        "200":
+          description: Candidate pool
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StockCandidate"
+
+  /candidates/{code}:
+    delete:
+      operationId: removeCandidate
+      tags: [screening]
+      summary: Remove stock from candidate pool
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Removed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResponse"
+
+  # ─── Watchlist ──────────────────────────────────────────────
+  /watchlist:
+    get:
+      operationId: getWatchlist
+      tags: [watchlist]
+      summary: Get watchlist stocks
+      responses:
+        "200":
+          description: Watchlist
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WatchlistItem"
+    post:
+      operationId: addToWatchlist
+      tags: [watchlist]
+      summary: Add stock to watchlist
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WatchlistInput"
+      responses:
+        "201":
+          description: Added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WatchlistItem"
+
+  /watchlist/{code}:
+    delete:
+      operationId: removeFromWatchlist
+      tags: [watchlist]
+      summary: Remove stock from watchlist
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Removed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResponse"
+
+  # ─── Groups ──────────────────────────────────────────────────
+  /groups:
+    get:
+      operationId: getGroups
+      tags: [groups]
+      summary: List all stock groups
+      responses:
+        "200":
+          description: Groups
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StockGroup"
+    post:
+      operationId: createGroup
+      tags: [groups]
+      summary: Create a new group
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StockGroupInput"
+      responses:
+        "201":
+          description: Created group
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockGroup"
+
+  /groups/{id}:
+    get:
+      operationId: getGroup
+      tags: [groups]
+      summary: Get group details
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Group details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockGroup"
+    put:
+      operationId: updateGroup
+      tags: [groups]
+      summary: Update group
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StockGroupUpdate"
+      responses:
+        "200":
+          description: Updated group
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockGroup"
+    delete:
+      operationId: deleteGroup
+      tags: [groups]
+      summary: Delete group
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResponse"
+
+  /groups/{id}/stocks/{code}:
+    post:
+      operationId: addStockToGroup
+      tags: [groups]
+      summary: Add stock to group
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResponse"
+    delete:
+      operationId: removeStockFromGroup
+      tags: [groups]
+      summary: Remove stock from group
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Removed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResponse"
+
+  # ─── Research ────────────────────────────────────────────────
+  /research:
+    post:
+      operationId: startResearch
+      tags: [research]
+      summary: Start deep research on a stock
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResearchInput"
+      responses:
+        "202":
+          description: Research job started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResearchJob"
+    get:
+      operationId: listResearch
+      tags: [research]
+      summary: List recent research reports
+      parameters:
+        - name: code
+          in: query
+          schema:
+            type: ["string", "null"]
+        - name: limit
+          in: query
+          schema:
+            type: ["integer", "null"]
+      responses:
+        "200":
+          description: Research reports
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ResearchReport"
+
+  /research/{id}:
+    get:
+      operationId: getResearch
+      tags: [research]
+      summary: Get research report
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Research report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResearchReport"
+
+  # ─── Frameworks ──────────────────────────────────────────────
+  /frameworks:
+    get:
+      operationId: getFrameworks
+      tags: [frameworks]
+      summary: List all investment frameworks
+      responses:
+        "200":
+          description: Frameworks
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Framework"
+    post:
+      operationId: createFramework
+      tags: [frameworks]
+      summary: Create investment framework
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FrameworkInput"
+      responses:
+        "201":
+          description: Created framework
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Framework"
+
+  /frameworks/{id}:
+    get:
+      operationId: getFramework
+      tags: [frameworks]
+      summary: Get framework details
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Framework
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Framework"
+    put:
+      operationId: updateFramework
+      tags: [frameworks]
+      summary: Update framework
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FrameworkUpdate"
+      responses:
+        "200":
+          description: Updated framework
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Framework"
+    delete:
+      operationId: deleteFramework
+      tags: [frameworks]
+      summary: Delete framework
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResponse"
+
+  # ─── Alerts ──────────────────────────────────────────────────
+  /alerts:
+    get:
+      operationId: getAlerts
+      tags: [alerts]
+      summary: Get alerts
+      parameters:
+        - name: code
+          in: query
+          schema:
+            type: ["string", "null"]
+        - name: level
+          in: query
+          schema:
+            type: ["string", "null"]
+        - name: unread_only
+          in: query
+          schema:
+            type: ["boolean", "null"]
+        - name: limit
+          in: query
+          schema:
+            type: ["integer", "null"]
+      responses:
+        "200":
+          description: Alerts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Alert"
+    post:
+      operationId: createAlert
+      tags: [alerts]
+      summary: Create alert (Agent API)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlertInput"
+      responses:
+        "201":
+          description: Created alert
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Alert"
+
+  /alerts/{id}:
+    patch:
+      operationId: updateAlert
+      tags: [alerts]
+      summary: Update alert (mark read, mark for research)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlertUpdate"
+      responses:
+        "200":
+          description: Updated alert
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Alert"
+
+  # ─── History ─────────────────────────────────────────────────
+  /history:
+    get:
+      operationId: getHistory
+      tags: [history]
+      summary: Get analysis history
+      parameters:
+        - name: code
+          in: query
+          schema:
+            type: ["string", "null"]
+        - name: type
+          in: query
+          schema:
+            type: ["string", "null"]
+        - name: limit
+          in: query
+          schema:
+            type: ["integer", "null"]
+        - name: offset
+          in: query
+          schema:
+            type: ["integer", "null"]
+      responses:
+        "200":
+          description: History entries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HistoryPage"
+
+  # ─── Profile ─────────────────────────────────────────────────
+  /profile:
+    get:
+      operationId: getProfile
+      tags: [profile]
+      summary: Get user profile
+      responses:
+        "200":
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfile"
+    put:
+      operationId: updateProfile
+      tags: [profile]
+      summary: Update user profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserProfileUpdate"
+      responses:
+        "200":
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfile"
+
+  # ─── Settings ────────────────────────────────────────────────
+  /settings:
+    get:
+      operationId: getSettings
+      tags: [settings]
+      summary: Get system settings
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+    put:
+      operationId: updateSettings
+      tags: [settings]
+      summary: Update system settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettingsUpdate"
+      responses:
+        "200":
+          description: Updated settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+
+  /settings/api-keys:
+    post:
+      operationId: generateApiKey
+      tags: [settings]
+      summary: Generate new Agent API key
+      responses:
+        "201":
+          description: New API key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiKeyResult"
+
+  /settings/api-keys/{key}:
+    delete:
+      operationId: revokeApiKey
+      tags: [settings]
+      summary: Revoke an API key
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Revoked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResponse"
+
+  # ─── Stock lookup ────────────────────────────────────────────
+  /stocks/search:
+    get:
+      operationId: searchStocks
+      tags: [dashboard]
+      summary: Search stocks by code or name
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Search results
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StockInfo"
+
+  /stocks/{code}/metrics:
+    get:
+      operationId: getStockMetrics
+      tags: [dashboard]
+      summary: Get real-time metrics for a stock
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Stock metrics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockMetrics"
+
+# ─── Components ──────────────────────────────────────────────────────────────
 components:
   schemas:
     HealthStatus:
@@ -31,6 +714,725 @@ components:
       properties:
         status:
           type: string
-      required:
-        - status
+      required: [status]
 
+    SuccessResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+      required: [success]
+
+    # ── Stock core ─────────────────────────────────────────────
+    StockInfo:
+      type: object
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        market:
+          type: string
+          description: "主板/创业板/科创板/北交所"
+        industry:
+          type: string
+        sector:
+          type: string
+        listing_date:
+          type: ["string", "null"]
+        is_st:
+          type: boolean
+      required: [code, name, market, industry, sector, is_st]
+
+    StockMetrics:
+      type: object
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        pe_ttm:
+          type: ["number", "null"]
+        pb:
+          type: ["number", "null"]
+        ps:
+          type: ["number", "null"]
+        roe:
+          type: ["number", "null"]
+        gross_margin:
+          type: ["number", "null"]
+        net_margin:
+          type: ["number", "null"]
+        revenue_yoy:
+          type: ["number", "null"]
+        profit_yoy:
+          type: ["number", "null"]
+        operating_cashflow:
+          type: ["number", "null"]
+        debt_to_equity:
+          type: ["number", "null"]
+        dividend_yield:
+          type: ["number", "null"]
+        dividend_consecutive_years:
+          type: ["integer", "null"]
+        market_cap:
+          type: ["number", "null"]
+        price:
+          type: ["number", "null"]
+        price_change_pct:
+          type: ["number", "null"]
+        updated_at:
+          type: string
+      required: [code, name, updated_at]
+
+    # ── Candidate Pool ─────────────────────────────────────────
+    StockCandidate:
+      type: object
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        market:
+          type: string
+        industry:
+          type: string
+        score:
+          type: ["number", "null"]
+        pe_ttm:
+          type: ["number", "null"]
+        pb:
+          type: ["number", "null"]
+        roe:
+          type: ["number", "null"]
+        gross_margin:
+          type: ["number", "null"]
+        revenue_yoy:
+          type: ["number", "null"]
+        market_cap:
+          type: ["number", "null"]
+        framework_id:
+          type: ["string", "null"]
+        screened_at:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+      required: [code, name, market, industry, screened_at, tags]
+
+    # ── Screening ──────────────────────────────────────────────
+    ScreeningInput:
+      type: object
+      properties:
+        query:
+          type: string
+          description: Natural language screening query
+        framework_id:
+          type: ["string", "null"]
+        environment:
+          type: string
+          enum: [tight, neutral, loose]
+          default: neutral
+        template:
+          type: ["string", "null"]
+          enum: [value, growth, garp, quality]
+      required: [query]
+
+    ScreeningResult:
+      type: object
+      properties:
+        job_id:
+          type: string
+        status:
+          type: string
+          enum: [running, done, error]
+        total_scanned:
+          type: integer
+        candidates:
+          type: array
+          items:
+            $ref: "#/components/schemas/StockCandidate"
+        parsed_filters:
+          type: object
+          additionalProperties: true
+        message:
+          type: ["string", "null"]
+        completed_at:
+          type: ["string", "null"]
+      required: [job_id, status, total_scanned, candidates, parsed_filters]
+
+    # ── Watchlist ──────────────────────────────────────────────
+    WatchlistItem:
+      type: object
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        market:
+          type: string
+        industry:
+          type: string
+        status:
+          type: string
+          enum: [improving, stable, deteriorating]
+        latest_alert_level:
+          type: ["string", "null"]
+          enum: ["red", "yellow", "blue", null]
+        alert_count:
+          type: integer
+        metrics:
+          $ref: "#/components/schemas/StockMetrics"
+        added_at:
+          type: string
+        notes:
+          type: ["string", "null"]
+        tags:
+          type: array
+          items:
+            type: string
+        group_ids:
+          type: array
+          items:
+            type: string
+      required: [code, name, market, industry, status, alert_count, added_at, tags, group_ids]
+
+    WatchlistInput:
+      type: object
+      properties:
+        code:
+          type: string
+        notes:
+          type: ["string", "null"]
+        group_ids:
+          type: array
+          items:
+            type: string
+        tags:
+          type: array
+          items:
+            type: string
+      required: [code]
+
+    # ── Groups ─────────────────────────────────────────────────
+    StockGroup:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+          enum: [industry, market, custom]
+        description:
+          type: ["string", "null"]
+        color:
+          type: ["string", "null"]
+        stocks:
+          type: array
+          items:
+            type: string
+          description: Stock codes in this group
+        created_at:
+          type: string
+        updated_at:
+          type: string
+      required: [id, name, type, stocks, created_at, updated_at]
+
+    StockGroupInput:
+      type: object
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+          enum: [industry, market, custom]
+        description:
+          type: ["string", "null"]
+        color:
+          type: ["string", "null"]
+        stocks:
+          type: array
+          items:
+            type: string
+      required: [name, type]
+
+    StockGroupUpdate:
+      type: object
+      properties:
+        name:
+          type: ["string", "null"]
+        description:
+          type: ["string", "null"]
+        color:
+          type: ["string", "null"]
+
+    # ── Research ───────────────────────────────────────────────
+    ResearchInput:
+      type: object
+      properties:
+        code:
+          type: string
+        question:
+          type: string
+          description: Natural language question or analysis request
+        framework_id:
+          type: ["string", "null"]
+        triggered_by:
+          type: string
+          enum: [user, agent]
+          default: user
+      required: [code, question]
+
+    ResearchJob:
+      type: object
+      properties:
+        id:
+          type: string
+        code:
+          type: string
+        status:
+          type: string
+          enum: [queued, running, done, error]
+        created_at:
+          type: string
+      required: [id, code, status, created_at]
+
+    ResearchReport:
+      type: object
+      properties:
+        id:
+          type: string
+        code:
+          type: string
+        stock_name:
+          type: string
+        question:
+          type: string
+        status:
+          type: string
+          enum: [queued, running, done, error]
+        framework_id:
+          type: ["string", "null"]
+        triggered_by:
+          type: string
+          enum: [user, agent]
+        summary:
+          type: ["string", "null"]
+        financials:
+          type: ["object", "null"]
+          description: Financial trend data for charts
+          additionalProperties: true
+        valuation:
+          type: ["object", "null"]
+          description: Valuation analysis data
+          additionalProperties: true
+        mda_analysis:
+          type: ["string", "null"]
+          description: MD&A analysis from LLM
+        industry_analysis:
+          type: ["string", "null"]
+          description: Industry dynamics analysis
+        competition_analysis:
+          type: ["string", "null"]
+          description: Competitive landscape
+        framework_diagnosis:
+          type: ["object", "null"]
+          description: Framework scoring results
+          additionalProperties: true
+        markdown_report:
+          type: ["string", "null"]
+          description: Full markdown report
+        error_message:
+          type: ["string", "null"]
+        created_at:
+          type: string
+        completed_at:
+          type: ["string", "null"]
+      required: [id, code, stock_name, question, status, triggered_by, created_at]
+
+    # ── Frameworks ─────────────────────────────────────────────
+    FrameworkDimension:
+      type: object
+      properties:
+        name:
+          type: string
+        weight:
+          type: number
+        metrics:
+          type: array
+          items:
+            type: string
+        description:
+          type: ["string", "null"]
+      required: [name, weight, metrics]
+
+    FrameworkFilter:
+      type: object
+      properties:
+        metric:
+          type: string
+        operator:
+          type: string
+          enum: [">", ">=", "<", "<=", "=", "!="]
+        value:
+          type: number
+      required: [metric, operator, value]
+
+    Framework:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+          enum: [value, growth, garp, quality, custom]
+        description:
+          type: ["string", "null"]
+        is_builtin:
+          type: boolean
+        hard_filters:
+          type: array
+          items:
+            $ref: "#/components/schemas/FrameworkFilter"
+        dimensions:
+          type: array
+          items:
+            $ref: "#/components/schemas/FrameworkDimension"
+        system_prompt:
+          type: string
+        environment:
+          type: string
+          enum: [tight, neutral, loose]
+          default: neutral
+        created_at:
+          type: string
+        updated_at:
+          type: string
+      required: [id, name, type, is_builtin, hard_filters, dimensions, system_prompt, environment, created_at, updated_at]
+
+    FrameworkInput:
+      type: object
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+          enum: [value, growth, garp, quality, custom]
+        description:
+          type: ["string", "null"]
+        hard_filters:
+          type: array
+          items:
+            $ref: "#/components/schemas/FrameworkFilter"
+        dimensions:
+          type: array
+          items:
+            $ref: "#/components/schemas/FrameworkDimension"
+        system_prompt:
+          type: string
+        environment:
+          type: string
+          enum: [tight, neutral, loose]
+      required: [name, type, hard_filters, dimensions, system_prompt]
+
+    FrameworkUpdate:
+      type: object
+      properties:
+        name:
+          type: ["string", "null"]
+        description:
+          type: ["string", "null"]
+        hard_filters:
+          type: ["array", "null"]
+          items:
+            $ref: "#/components/schemas/FrameworkFilter"
+        dimensions:
+          type: ["array", "null"]
+          items:
+            $ref: "#/components/schemas/FrameworkDimension"
+        system_prompt:
+          type: ["string", "null"]
+        environment:
+          type: ["string", "null"]
+          enum: [tight, neutral, loose]
+
+    # ── Alerts ─────────────────────────────────────────────────
+    Alert:
+      type: object
+      properties:
+        id:
+          type: string
+        code:
+          type: string
+        stock_name:
+          type: string
+        level:
+          type: string
+          enum: [red, yellow, blue]
+          description: "red=财报, yellow=公告, blue=新闻研报"
+        signal_type:
+          type: string
+        description:
+          type: string
+        source:
+          type: string
+        is_read:
+          type: boolean
+        needs_research:
+          type: boolean
+        pushed_by_agent:
+          type: boolean
+        created_at:
+          type: string
+        read_at:
+          type: ["string", "null"]
+      required: [id, code, stock_name, level, signal_type, description, source, is_read, needs_research, pushed_by_agent, created_at]
+
+    AlertInput:
+      type: object
+      properties:
+        code:
+          type: string
+        stock_name:
+          type: string
+        level:
+          type: string
+          enum: [red, yellow, blue]
+        signal_type:
+          type: string
+        description:
+          type: string
+        source:
+          type: string
+        pushed_by_agent:
+          type: boolean
+      required: [code, stock_name, level, signal_type, description, source]
+
+    AlertUpdate:
+      type: object
+      properties:
+        is_read:
+          type: ["boolean", "null"]
+        needs_research:
+          type: ["boolean", "null"]
+
+    # ── History ────────────────────────────────────────────────
+    HistoryEntry:
+      type: object
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [research, screening, watchlist_action, alert]
+        code:
+          type: ["string", "null"]
+        stock_name:
+          type: ["string", "null"]
+        description:
+          type: string
+        triggered_by:
+          type: string
+          enum: [user, agent]
+        research_id:
+          type: ["string", "null"]
+        created_at:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+      required: [id, type, description, triggered_by, created_at, metadata]
+
+    HistoryPage:
+      type: object
+      properties:
+        total:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/HistoryEntry"
+      required: [total, items]
+
+    # ── Dashboard ──────────────────────────────────────────────
+    DashboardData:
+      type: object
+      properties:
+        watchlist_count:
+          type: integer
+        candidate_count:
+          type: integer
+        unread_alert_count:
+          type: integer
+        alert_summary:
+          type: object
+          properties:
+            red:
+              type: integer
+            yellow:
+              type: integer
+            blue:
+              type: integer
+          required: [red, yellow, blue]
+        recent_alerts:
+          type: array
+          items:
+            $ref: "#/components/schemas/Alert"
+        watchlist_by_status:
+          type: object
+          properties:
+            improving:
+              type: integer
+            stable:
+              type: integer
+            deteriorating:
+              type: integer
+          required: [improving, stable, deteriorating]
+        recent_research:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResearchReport"
+        agent_pushes_today:
+          type: integer
+      required:
+        - watchlist_count
+        - candidate_count
+        - unread_alert_count
+        - alert_summary
+        - recent_alerts
+        - watchlist_by_status
+        - recent_research
+        - agent_pushes_today
+
+    # ── Profile ────────────────────────────────────────────────
+    UserProfile:
+      type: object
+      properties:
+        risk_preference:
+          type: string
+          enum: [conservative, neutral, aggressive]
+        focus_industries:
+          type: array
+          items:
+            type: string
+        holding_period:
+          type: string
+          enum: [short, medium, long]
+        default_framework_id:
+          type: ["string", "null"]
+        bio:
+          type: ["string", "null"]
+        updated_at:
+          type: string
+      required: [risk_preference, focus_industries, holding_period, updated_at]
+
+    UserProfileUpdate:
+      type: object
+      properties:
+        risk_preference:
+          type: ["string", "null"]
+          enum: [conservative, neutral, aggressive]
+        focus_industries:
+          type: ["array", "null"]
+          items:
+            type: string
+        holding_period:
+          type: ["string", "null"]
+          enum: [short, medium, long]
+        default_framework_id:
+          type: ["string", "null"]
+        bio:
+          type: ["string", "null"]
+
+    # ── Settings ───────────────────────────────────────────────
+    LlmModelConfig:
+      type: object
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        provider:
+          type: string
+        model_name:
+          type: string
+        api_key:
+          type: string
+        api_base_url:
+          type: ["string", "null"]
+        temperature:
+          type: number
+        max_tokens:
+          type: integer
+        task_bindings:
+          type: array
+          items:
+            type: string
+          description: "Tasks this model handles: mda, industry, competition, screening, default"
+      required: [id, label, provider, model_name, api_key, temperature, max_tokens, task_bindings]
+
+    Settings:
+      type: object
+      properties:
+        llm_models:
+          type: array
+          items:
+            $ref: "#/components/schemas/LlmModelConfig"
+        tushare_token:
+          type: ["string", "null"]
+        cron_watchlist_refresh:
+          type: string
+          description: Cron expression for watchlist refresh
+        cron_screening:
+          type: string
+          description: Cron expression for screening
+        api_keys:
+          type: array
+          items:
+            type: object
+            properties:
+              key_prefix:
+                type: string
+              created_at:
+                type: string
+              label:
+                type: ["string", "null"]
+            required: [key_prefix, created_at]
+        default_screening_framework_id:
+          type: ["string", "null"]
+      required: [llm_models, api_keys]
+
+    SettingsUpdate:
+      type: object
+      properties:
+        llm_models:
+          type: ["array", "null"]
+          items:
+            $ref: "#/components/schemas/LlmModelConfig"
+        tushare_token:
+          type: ["string", "null"]
+        cron_watchlist_refresh:
+          type: ["string", "null"]
+        cron_screening:
+          type: ["string", "null"]
+        default_screening_framework_id:
+          type: ["string", "null"]
+
+    ApiKeyResult:
+      type: object
+      properties:
+        key:
+          type: string
+          description: Full API key (only shown once)
+        key_prefix:
+          type: string
+        created_at:
+          type: string
+      required: [key, key_prefix, created_at]

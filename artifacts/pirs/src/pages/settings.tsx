@@ -1,7 +1,21 @@
 import { useState, useEffect } from 'react';
 import { useGetSettings, useUpdateSettings, useGenerateApiKey, useRevokeApiKey } from '@workspace/api-client-react';
-import { Key, Server, Clock, Plus, Trash2, Copy, Check } from 'lucide-react';
+import { Key, Server, Clock, Plus, Trash2, Copy, Check, Brain, Edit2, Save, X, ChevronDown, ChevronUp } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+
+// ─── types ────────────────────────────────────────────────────────────────────
+
+type LlmModel = {
+  id: string;
+  label: string;
+  provider: string;
+  model_name: string;
+  api_key: string;
+  api_base_url: string;
+  temperature: number;
+  max_tokens: number;
+  task_bindings: string[];
+};
 
 type ApiKeyEntry = {
   key_prefix: string;
@@ -9,6 +23,290 @@ type ApiKeyEntry = {
   created_at: string;
   label: string | null;
 };
+
+// ─── constants ────────────────────────────────────────────────────────────────
+
+const PROVIDERS = [
+  { value: 'deepseek',          label: 'DeepSeek',            default_url: 'https://api.deepseek.com/v1',       default_model: 'deepseek-chat' },
+  { value: 'openai',            label: 'OpenAI',              default_url: 'https://api.openai.com/v1',         default_model: 'gpt-4o' },
+  { value: 'anthropic',         label: 'Anthropic (Claude)',  default_url: 'https://api.anthropic.com/v1',      default_model: 'claude-3-5-sonnet-20241022' },
+  { value: 'openai-compatible', label: 'OpenAI 兼容接口',     default_url: '',                                  default_model: '' },
+  { value: 'zhipu',             label: '智谱 GLM',            default_url: 'https://open.bigmodel.cn/api/paas/v4', default_model: 'glm-4' },
+  { value: 'qwen',              label: '通义千问',             default_url: 'https://dashscope.aliyuncs.com/compatible-mode/v1', default_model: 'qwen-max' },
+  { value: 'moonshot',          label: 'Moonshot (Kimi)',     default_url: 'https://api.moonshot.cn/v1',        default_model: 'moonshot-v1-32k' },
+];
+
+const TASK_BINDINGS = [
+  { value: 'default',     label: '默认（所有任务）' },
+  { value: 'mda',         label: '财务分析 / MD&A' },
+  { value: 'industry',    label: '行业分析' },
+  { value: 'competition', label: '竞争格局' },
+  { value: 'screening',   label: '筛选条件解析' },
+];
+
+function blankModel(): LlmModel {
+  return {
+    id: crypto.randomUUID(),
+    label: '',
+    provider: 'deepseek',
+    model_name: 'deepseek-chat',
+    api_key: '',
+    api_base_url: 'https://api.deepseek.com/v1',
+    temperature: 0.3,
+    max_tokens: 4096,
+    task_bindings: ['default'],
+  };
+}
+
+// ─── LLM Model Card ───────────────────────────────────────────────────────────
+
+function ModelCard({
+  model, onEdit, onDelete,
+}: {
+  model: LlmModel;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const provider = PROVIDERS.find(p => p.value === model.provider);
+  const maskedKey = model.api_key
+    ? model.api_key.slice(0, 6) + '••••••••' + model.api_key.slice(-3)
+    : '（未配置）';
+
+  return (
+    <div className="border border-border bg-background p-4 space-y-3">
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <Brain className="w-4 h-4 text-primary shrink-0" />
+          <div className="min-w-0">
+            <div className="font-mono font-bold text-sm text-foreground truncate">
+              {model.label || model.model_name || '未命名模型'}
+            </div>
+            <div className="text-xs text-muted-foreground font-mono mt-0.5">
+              {provider?.label || model.provider} · {model.model_name}
+            </div>
+          </div>
+        </div>
+        <div className="flex gap-1 shrink-0">
+          <button onClick={onEdit} className="p-1.5 text-muted-foreground hover:text-primary transition-colors" title="编辑">
+            <Edit2 className="w-3.5 h-3.5" />
+          </button>
+          <button onClick={onDelete} className="p-1.5 text-muted-foreground hover:text-destructive transition-colors" title="删除">
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-[11px] font-mono">
+        <div className="flex items-center gap-2">
+          <span className="text-muted-foreground">API Key</span>
+          <code className="text-foreground/70">{maskedKey}</code>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-muted-foreground">Temperature</span>
+          <span className="text-foreground">{model.temperature}</span>
+        </div>
+        <div className="flex items-center gap-2 col-span-2 truncate">
+          <span className="text-muted-foreground shrink-0">Base URL</span>
+          <span className="text-foreground/70 truncate">{model.api_base_url || '（自动）'}</span>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-1">
+        {model.task_bindings.map(t => {
+          const b = TASK_BINDINGS.find(tb => tb.value === t);
+          return (
+            <span key={t} className="text-[10px] font-mono border border-primary/40 text-primary px-1.5 py-0.5">
+              {b?.label || t}
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ─── LLM Model Editor ─────────────────────────────────────────────────────────
+
+function ModelEditor({
+  initial, onSave, onCancel,
+}: {
+  initial: LlmModel;
+  onSave: (m: LlmModel) => void;
+  onCancel: () => void;
+}) {
+  const [m, setM] = useState<LlmModel>(initial);
+  const [showKey, setShowKey] = useState(false);
+
+  const set = (patch: Partial<LlmModel>) => setM(prev => ({ ...prev, ...patch }));
+
+  const handleProviderChange = (pv: string) => {
+    const p = PROVIDERS.find(x => x.value === pv);
+    set({
+      provider: pv,
+      api_base_url: p?.default_url || '',
+      model_name: m.model_name || p?.default_model || '',
+    });
+  };
+
+  const toggleBinding = (v: string) => {
+    const bindings = m.task_bindings.includes(v)
+      ? m.task_bindings.filter(b => b !== v)
+      : [...m.task_bindings, v];
+    set({ task_bindings: bindings });
+  };
+
+  const valid = m.provider && m.model_name && m.api_key && m.task_bindings.length > 0;
+
+  return (
+    <div className="border border-primary/50 bg-card p-5 space-y-5">
+      <div className="flex items-center justify-between">
+        <span className="font-mono text-sm font-bold uppercase text-primary">
+          {initial.label || initial.model_name ? '编辑模型' : '新增模型'}
+        </span>
+        <button onClick={onCancel} className="p-1 text-muted-foreground hover:text-foreground">
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        {/* Label */}
+        <div className="col-span-2">
+          <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">备注名称</label>
+          <input
+            value={m.label}
+            onChange={e => set({ label: e.target.value })}
+            className="w-full bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary"
+            placeholder="e.g. DeepSeek 主力模型"
+          />
+        </div>
+
+        {/* Provider */}
+        <div>
+          <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">提供商 *</label>
+          <select
+            value={m.provider}
+            onChange={e => handleProviderChange(e.target.value)}
+            className="w-full bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary appearance-none"
+          >
+            {PROVIDERS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
+          </select>
+        </div>
+
+        {/* Model name */}
+        <div>
+          <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">模型名称 *</label>
+          <input
+            value={m.model_name}
+            onChange={e => set({ model_name: e.target.value })}
+            className="w-full bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary"
+            placeholder="e.g. deepseek-chat"
+          />
+        </div>
+
+        {/* API Key */}
+        <div className="col-span-2">
+          <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">API Key *</label>
+          <div className="flex gap-2">
+            <input
+              type={showKey ? 'text' : 'password'}
+              value={m.api_key}
+              onChange={e => set({ api_key: e.target.value })}
+              className="flex-1 bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary"
+              placeholder="sk-..."
+            />
+            <button
+              type="button"
+              onClick={() => setShowKey(v => !v)}
+              className="px-3 border border-border text-muted-foreground hover:text-foreground font-mono text-xs"
+            >
+              {showKey ? '隐藏' : '显示'}
+            </button>
+          </div>
+        </div>
+
+        {/* Base URL */}
+        <div className="col-span-2">
+          <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">Base URL</label>
+          <input
+            value={m.api_base_url}
+            onChange={e => set({ api_base_url: e.target.value })}
+            className="w-full bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary"
+            placeholder="https://api.deepseek.com/v1"
+          />
+          <p className="text-[10px] text-muted-foreground mt-1">留空则按提供商自动填充</p>
+        </div>
+
+        {/* Temperature */}
+        <div>
+          <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">
+            Temperature <span className="text-foreground font-bold">{m.temperature}</span>
+          </label>
+          <input
+            type="range" min={0} max={2} step={0.05}
+            value={m.temperature}
+            onChange={e => set({ temperature: parseFloat(e.target.value) })}
+            className="w-full h-1.5 appearance-none bg-muted cursor-pointer"
+            style={{ accentColor: '#d97706' }}
+          />
+          <div className="flex justify-between text-[9px] font-mono text-muted-foreground mt-0.5">
+            <span>0 精确</span><span>1 均衡</span><span>2 创意</span>
+          </div>
+        </div>
+
+        {/* Max tokens */}
+        <div>
+          <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">Max Tokens</label>
+          <input
+            type="number" min={256} max={128000} step={256}
+            value={m.max_tokens}
+            onChange={e => set({ max_tokens: parseInt(e.target.value) || 4096 })}
+            className="w-full bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary text-right"
+          />
+        </div>
+
+        {/* Task bindings */}
+        <div className="col-span-2">
+          <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-2">任务绑定 * <span className="normal-case text-muted-foreground/60">（此模型负责哪些任务）</span></label>
+          <div className="flex flex-wrap gap-2">
+            {TASK_BINDINGS.map(tb => {
+              const active = m.task_bindings.includes(tb.value);
+              return (
+                <button
+                  key={tb.value}
+                  type="button"
+                  onClick={() => toggleBinding(tb.value)}
+                  className={`px-3 py-1.5 font-mono text-xs border transition-colors ${
+                    active ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:border-primary/50'
+                  }`}
+                >
+                  {tb.label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[10px] text-muted-foreground mt-1.5">
+            选"默认"则承接所有未被特定绑定的任务。可为不同任务绑定不同模型。
+          </p>
+        </div>
+      </div>
+
+      <div className="flex justify-end gap-2 pt-1">
+        <button onClick={onCancel} className="px-4 py-2 border border-border text-muted-foreground hover:bg-muted font-mono text-xs uppercase">
+          取消
+        </button>
+        <button
+          onClick={() => valid && onSave(m)}
+          disabled={!valid}
+          className="flex items-center gap-1.5 px-4 py-2 bg-primary text-primary-foreground font-mono font-bold text-xs uppercase hover:bg-primary/90 disabled:opacity-40"
+        >
+          <Save className="w-3.5 h-3.5" /> 保存模型
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ─── Main Page ────────────────────────────────────────────────────────────────
 
 export default function SettingsPage() {
   const { data: settings, refetch } = useGetSettings();
@@ -21,8 +319,11 @@ export default function SettingsPage() {
   const [cronWatchlist, setCronWatchlist] = useState('');
   const [cronScreening, setCronScreening] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [labelInput, setLabelInput] = useState('');
   const [revoking, setRevoking] = useState<string | null>(null);
+
+  // LLM model editing state
+  const [editingModel, setEditingModel] = useState<LlmModel | null>(null);
+  const [isAddingModel, setIsAddingModel] = useState(false);
 
   useEffect(() => {
     if (settings) {
@@ -31,6 +332,35 @@ export default function SettingsPage() {
       setCronScreening(settings.cron_screening || '');
     }
   }, [settings]);
+
+  const llmModels = (settings?.llm_models as unknown as LlmModel[]) || [];
+  const apiKeys = (settings?.api_keys as unknown as ApiKeyEntry[]) || [];
+
+  // ── LLM helpers ──
+
+  async function saveLlmModels(models: LlmModel[]) {
+    await updateMutation.mutateAsync({ data: { llm_models: models as any } });
+    refetch();
+  }
+
+  const handleAddModel = async (m: LlmModel) => {
+    await saveLlmModels([...llmModels, m]);
+    setIsAddingModel(false);
+    toast({ title: '模型已添加' });
+  };
+
+  const handleEditModel = async (m: LlmModel) => {
+    await saveLlmModels(llmModels.map(x => x.id === m.id ? m : x));
+    setEditingModel(null);
+    toast({ title: '模型已更新' });
+  };
+
+  const handleDeleteModel = async (id: string) => {
+    await saveLlmModels(llmModels.filter(m => m.id !== id));
+    toast({ title: '模型已删除' });
+  };
+
+  // ── System helpers ──
 
   const handleSaveSystem = async () => {
     try {
@@ -51,7 +381,6 @@ export default function SettingsPage() {
   const handleGenerateKey = async () => {
     try {
       await generateMutation.mutateAsync();
-      setLabelInput('');
       toast({ title: 'API Key 已生成', description: '可随时从下方复制' });
       refetch();
     } catch {
@@ -83,153 +412,197 @@ export default function SettingsPage() {
     return <div className="p-8 font-mono text-muted-foreground animate-pulse">LOADING SETTINGS...</div>;
   }
 
-  const apiKeys = (settings.api_keys as unknown as ApiKeyEntry[]) || [];
-
   return (
-    <div className="max-w-[1000px] mx-auto space-y-8">
+    <div className="max-w-[860px] mx-auto space-y-8 pb-12">
       <div>
         <h1 className="text-2xl font-bold font-mono tracking-tight uppercase">System Configuration</h1>
-        <p className="text-muted-foreground mt-1 text-sm">Agent API、数据源与自动化调度</p>
+        <p className="text-muted-foreground mt-1 text-sm">LLM 模型、数据源、Agent API 与自动化调度</p>
       </div>
 
-      <div className="grid gap-8">
-        {/* Core Settings */}
-        <div className="border border-border bg-card p-6">
-          <h2 className="font-mono text-sm uppercase font-bold mb-6 flex items-center gap-2">
-            <Server className="w-4 h-4 text-primary" /> 数据源配置
+      {/* ── LLM 模型配置 ─────────────────────────────── */}
+      <section className="border border-border bg-card p-6 space-y-5">
+        <div className="flex items-center justify-between">
+          <h2 className="font-mono text-sm uppercase font-bold flex items-center gap-2">
+            <Brain className="w-4 h-4 text-primary" /> LLM 模型配置
           </h2>
-          <div className="space-y-4 max-w-lg">
-            <div>
-              <label className="text-xs font-mono text-muted-foreground uppercase block mb-1">Tushare Token</label>
-              <input
-                type="password"
-                value={tushareToken}
-                onChange={e => setTushareToken(e.target.value)}
-                className="w-full bg-background border border-border p-2 font-mono text-sm focus:outline-none focus:border-primary"
-                placeholder="输入 Tushare API Token"
-              />
-              <p className="text-xs text-muted-foreground mt-1">用于获取实时市场数据。</p>
-            </div>
+          {!isAddingModel && !editingModel && (
             <button
-              onClick={handleSaveSystem}
-              disabled={updateMutation.isPending}
-              className="px-4 py-2 bg-primary text-primary-foreground font-mono font-bold text-sm uppercase hover:bg-primary/90 disabled:opacity-50"
+              onClick={() => setIsAddingModel(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 border border-primary text-primary hover:bg-primary/10 font-mono text-xs font-bold uppercase transition-colors"
             >
-              {updateMutation.isPending ? 'SAVING...' : 'SAVE CONFIGURATION'}
+              <Plus className="w-3.5 h-3.5" /> 添加模型
             </button>
-          </div>
-        </div>
-
-        {/* Agent API Keys */}
-        <div className="border border-border bg-card p-6">
-          <div className="flex items-center justify-between mb-6">
-            <h2 className="font-mono text-sm uppercase font-bold flex items-center gap-2">
-              <Key className="w-4 h-4 text-primary" /> Hermes Agent API Keys
-            </h2>
-            <button
-              onClick={handleGenerateKey}
-              disabled={generateMutation.isPending}
-              className="flex items-center gap-2 px-3 py-1.5 border border-primary text-primary hover:bg-primary/10 transition-colors font-mono text-xs font-bold disabled:opacity-50"
-            >
-              <Plus className="w-3 h-3" />
-              {generateMutation.isPending ? 'GENERATING...' : 'GENERATE NEW KEY'}
-            </button>
-          </div>
-
-          {apiKeys.length === 0 ? (
-            <div className="border border-border bg-background p-8 text-center font-mono text-sm text-muted-foreground">
-              NO ACTIVE KEYS — 点击右上角生成
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {apiKeys.map((key) => (
-                <div
-                  key={key.key_prefix}
-                  className="border border-border bg-background p-4 flex flex-col gap-3"
-                >
-                  {/* Header row */}
-                  <div className="flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <Key className="w-3.5 h-3.5 text-primary shrink-0" />
-                      <span className="font-mono text-xs text-muted-foreground">
-                        {key.label || key.key_prefix}
-                      </span>
-                      <span className="font-mono text-xs text-muted-foreground/50">
-                        {new Date(key.created_at).toLocaleString('zh-CN')}
-                      </span>
-                    </div>
-                    <button
-                      onClick={() => handleRevokeKey(key.key_prefix)}
-                      disabled={revoking === key.key_prefix}
-                      className="shrink-0 p-1.5 text-muted-foreground hover:text-destructive transition-colors disabled:opacity-40"
-                      title="吊销此 Key"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  {/* Full key display + copy */}
-                  <div className="flex items-center gap-2">
-                    <code className="flex-1 block bg-muted/20 border border-border px-3 py-2 font-mono text-sm text-foreground tracking-wider break-all select-all">
-                      {key.key_value}
-                    </code>
-                    <button
-                      onClick={() => handleCopy(key.key_value, key.key_prefix)}
-                      className="shrink-0 flex items-center gap-1.5 px-3 py-2 border border-border font-mono text-xs uppercase hover:border-primary hover:text-primary transition-colors"
-                      title="复制"
-                    >
-                      {copiedKey === key.key_prefix
-                        ? <><Check className="w-3.5 h-3.5 text-green-500" /><span className="text-green-500">COPIED</span></>
-                        : <><Copy className="w-3.5 h-3.5" /><span>COPY</span></>
-                      }
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
           )}
-
-          <p className="text-xs text-muted-foreground mt-4 font-sans">
-            Hermes Agent 使用此 Key 与 PIRS 交互。Key 始终可复制，吊销后立即失效。
-          </p>
         </div>
 
-        {/* Cron Jobs */}
-        <div className="border border-border bg-card p-6">
-          <h2 className="font-mono text-sm uppercase font-bold mb-6 flex items-center gap-2">
-            <Clock className="w-4 h-4 text-primary" /> 自动化调度
-          </h2>
-          <div className="space-y-6 max-w-lg">
-            <div>
-              <label className="text-xs font-mono text-muted-foreground uppercase block mb-1">关注池刷新 (Cron)</label>
-              <input
-                type="text"
-                value={cronWatchlist}
-                onChange={e => setCronWatchlist(e.target.value)}
-                className="w-full bg-background border border-border p-2 font-mono text-sm focus:outline-none focus:border-primary"
-                placeholder="e.g. 0 8 * * *"
-              />
-            </div>
-            <div>
-              <label className="text-xs font-mono text-muted-foreground uppercase block mb-1">自动初筛 (Cron)</label>
-              <input
-                type="text"
-                value={cronScreening}
-                onChange={e => setCronScreening(e.target.value)}
-                className="w-full bg-background border border-border p-2 font-mono text-sm focus:outline-none focus:border-primary"
-                placeholder="e.g. 0 8 * * 1"
-              />
-            </div>
-            <button
-              onClick={handleSaveSystem}
-              disabled={updateMutation.isPending}
-              className="px-4 py-2 bg-primary text-primary-foreground font-mono font-bold text-sm uppercase hover:bg-primary/90 disabled:opacity-50"
-            >
-              UPDATE SCHEDULES
-            </button>
+        {/* Add form */}
+        {isAddingModel && (
+          <ModelEditor
+            initial={blankModel()}
+            onSave={handleAddModel}
+            onCancel={() => setIsAddingModel(false)}
+          />
+        )}
+
+        {/* Model list */}
+        {llmModels.length === 0 && !isAddingModel ? (
+          <div className="border border-dashed border-border py-10 text-center font-mono text-sm text-muted-foreground">
+            尚未配置任何 LLM 模型 — 深度研究功能需要至少一个模型
           </div>
+        ) : (
+          <div className="space-y-3">
+            {llmModels.map(m => (
+              editingModel?.id === m.id ? (
+                <ModelEditor
+                  key={m.id}
+                  initial={editingModel}
+                  onSave={handleEditModel}
+                  onCancel={() => setEditingModel(null)}
+                />
+              ) : (
+                <ModelCard
+                  key={m.id}
+                  model={m}
+                  onEdit={() => { setEditingModel(m); setIsAddingModel(false); }}
+                  onDelete={() => handleDeleteModel(m.id)}
+                />
+              )
+            ))}
+          </div>
+        )}
+
+        <p className="text-xs text-muted-foreground">
+          可配置多个模型并按任务绑定。绑定"默认"的模型承接所有未特定绑定的任务；为 MD&A、行业分析等单独绑定可使用不同模型。
+        </p>
+      </section>
+
+      {/* ── 数据源配置 ────────────────────────────────── */}
+      <section className="border border-border bg-card p-6 space-y-4">
+        <h2 className="font-mono text-sm uppercase font-bold flex items-center gap-2">
+          <Server className="w-4 h-4 text-primary" /> 数据源配置
+        </h2>
+        <div className="max-w-lg space-y-4">
+          <div>
+            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">Tushare Token</label>
+            <input
+              type="password"
+              value={tushareToken}
+              onChange={e => setTushareToken(e.target.value)}
+              className="w-full bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary"
+              placeholder="输入 Tushare API Token"
+            />
+            <p className="text-[10px] text-muted-foreground mt-1">配置后可获取 A 股实时行情与财务数据。</p>
+          </div>
+          <button
+            onClick={handleSaveSystem}
+            disabled={updateMutation.isPending}
+            className="px-4 py-2 bg-primary text-primary-foreground font-mono font-bold text-sm uppercase hover:bg-primary/90 disabled:opacity-50"
+          >
+            {updateMutation.isPending ? 'SAVING...' : 'SAVE CONFIGURATION'}
+          </button>
         </div>
-      </div>
+      </section>
+
+      {/* ── Agent API Keys ────────────────────────────── */}
+      <section className="border border-border bg-card p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="font-mono text-sm uppercase font-bold flex items-center gap-2">
+            <Key className="w-4 h-4 text-primary" /> Hermes Agent API Keys
+          </h2>
+          <button
+            onClick={handleGenerateKey}
+            disabled={generateMutation.isPending}
+            className="flex items-center gap-1.5 px-3 py-1.5 border border-primary text-primary hover:bg-primary/10 font-mono text-xs font-bold uppercase disabled:opacity-50 transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            {generateMutation.isPending ? 'GENERATING...' : 'GENERATE NEW KEY'}
+          </button>
+        </div>
+
+        {apiKeys.length === 0 ? (
+          <div className="border border-dashed border-border py-8 text-center font-mono text-sm text-muted-foreground">
+            NO ACTIVE KEYS — 点击右上角生成
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {apiKeys.map(key => (
+              <div key={key.key_prefix} className="border border-border bg-background p-4 space-y-3">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <Key className="w-3.5 h-3.5 text-primary shrink-0" />
+                    <span className="font-mono text-xs text-muted-foreground">
+                      {key.label || key.key_prefix}
+                    </span>
+                    <span className="font-mono text-xs text-muted-foreground/50">
+                      {new Date(key.created_at).toLocaleString('zh-CN')}
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => handleRevokeKey(key.key_prefix)}
+                    disabled={revoking === key.key_prefix}
+                    className="p-1.5 text-muted-foreground hover:text-destructive transition-colors disabled:opacity-40"
+                    title="吊销"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <code className="flex-1 bg-muted/20 border border-border px-3 py-2 font-mono text-sm text-foreground tracking-wider break-all select-all">
+                    {key.key_value}
+                  </code>
+                  <button
+                    onClick={() => handleCopy(key.key_value, key.key_prefix)}
+                    className="shrink-0 flex items-center gap-1.5 px-3 py-2 border border-border font-mono text-xs uppercase hover:border-primary hover:text-primary transition-colors"
+                  >
+                    {copiedKey === key.key_prefix
+                      ? <><Check className="w-3.5 h-3.5 text-green-500" /><span className="text-green-500">COPIED</span></>
+                      : <><Copy className="w-3.5 h-3.5" /><span>COPY</span></>}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        <p className="text-xs text-muted-foreground">
+          Hermes Agent 使用此 Key 与 PIRS 交互。Key 始终可复制，吊销后立即失效。
+        </p>
+      </section>
+
+      {/* ── 自动化调度 ────────────────────────────────── */}
+      <section className="border border-border bg-card p-6 space-y-4">
+        <h2 className="font-mono text-sm uppercase font-bold flex items-center gap-2">
+          <Clock className="w-4 h-4 text-primary" /> 自动化调度
+        </h2>
+        <div className="max-w-lg space-y-5">
+          <div>
+            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">关注池刷新 (Cron)</label>
+            <input
+              type="text"
+              value={cronWatchlist}
+              onChange={e => setCronWatchlist(e.target.value)}
+              className="w-full bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary"
+              placeholder="0 8 * * *"
+            />
+          </div>
+          <div>
+            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">自动初筛 (Cron)</label>
+            <input
+              type="text"
+              value={cronScreening}
+              onChange={e => setCronScreening(e.target.value)}
+              className="w-full bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary"
+              placeholder="0 8 * * 1"
+            />
+          </div>
+          <button
+            onClick={handleSaveSystem}
+            disabled={updateMutation.isPending}
+            className="px-4 py-2 bg-primary text-primary-foreground font-mono font-bold text-sm uppercase hover:bg-primary/90 disabled:opacity-50"
+          >
+            UPDATE SCHEDULES
+          </button>
+        </div>
+      </section>
     </div>
   );
 }

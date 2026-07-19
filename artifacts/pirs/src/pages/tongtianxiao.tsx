@@ -501,9 +501,10 @@ export default function TongtianxiaoPage() {
   const [reportPickerMode, setReportPickerMode] = useState<'new' | 'switch'>('new');
   const [availableReports, setAvailableReports] = useState<ReportOption[]>([]);
   const [loadingReports, setLoadingReports] = useState(false);
-  const [pendingResearch, setPendingResearch] = useState<PendingResearch | null>(null);
+  const [pendingResearch, setPendingResearch] = useState<PendingResearch[]>([]);
   const bottomRef = useRef<HTMLDivElement>(null);
   const readerRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null);
+  const pendingResearchRef = useRef<PendingResearch[]>([]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   useAutoResize(inputRef, input, 120);
 
@@ -576,61 +577,72 @@ export default function TongtianxiaoPage() {
     }
   };
 
-  // Poll for pending research completion and auto-link to conversation
+  // Keep ref in sync so the polling interval always sees the latest list
   useEffect(() => {
-    if (!pendingResearch) return;
+    pendingResearchRef.current = pendingResearch;
+  }, [pendingResearch]);
+
+  // Poll for pending research completion and auto-link to conversation
+  const hasActivePending = pendingResearch.some(r => !r.status || r.status === 'pending');
+  useEffect(() => {
+    if (!hasActivePending) return;
     const interval = setInterval(async () => {
-      try {
-        const r = await apiFetch(`/research/${pendingResearch.reportId}`);
-        if (!r.ok) return;
-        const data = await r.json();
-        if (data.status === 'done' || data.status === 'completed') {
-          clearInterval(interval);
-          const convId = pendingResearch.conversationId;
-          if (convId) {
-            // Link the completed report to the conversation
-            try {
-              const pr = await apiFetch(`/tongtianxiao/conversations/${convId}`, {
-                method: 'PATCH',
-                body: JSON.stringify({ reportId: pendingResearch.reportId }),
-              });
-              const updated = await pr.json();
-              setActiveConv(prev => prev && prev.id === convId ? {
-                ...prev,
-                reportId: updated.reportId ?? null,
-                stockCode: updated.stockCode ?? null,
-                stockName: updated.stockName ?? null,
-              } : prev);
-              loadConversations();
-            } catch {
-              // best effort
+      const items = pendingResearchRef.current.filter(r => !r.status || r.status === 'pending');
+      await Promise.all(items.map(async (item) => {
+        try {
+          const r = await apiFetch(`/research/${item.reportId}`);
+          if (!r.ok) return;
+          const data = await r.json();
+          if (data.status === 'done' || data.status === 'completed') {
+            const convId = item.conversationId;
+            if (convId) {
+              // Link the completed report to the conversation
+              try {
+                const pr = await apiFetch(`/tongtianxiao/conversations/${convId}`, {
+                  method: 'PATCH',
+                  body: JSON.stringify({ reportId: item.reportId }),
+                });
+                const updated = await pr.json();
+                setActiveConv(prev => prev && prev.id === convId ? {
+                  ...prev,
+                  reportId: updated.reportId ?? null,
+                  stockCode: updated.stockCode ?? null,
+                  stockName: updated.stockName ?? null,
+                } : prev);
+                loadConversations();
+              } catch {
+                // best effort
+              }
             }
+            // Update ephemeral notice to "completed"
+            setMessages(prev => prev.map(m =>
+              m.id === item.noticeId
+                ? { ...m, content: `**${item.code}** 研究已完成，报告已自动关联到本次对话`, systemKind: 'research-done' as const }
+                : m
+            ));
+            // Remove from pending list
+            setPendingResearch(prev => prev.filter(r => r.reportId !== item.reportId));
+          } else if (data.status === 'error') {
+            const errMsg: string = data.error_message || '未知错误';
+            // Update ephemeral notice to "error" with actual error_message
+            setMessages(prev => prev.map(m =>
+              m.id === item.noticeId
+                ? { ...m, content: `**${item.code}** 研究失败：${errMsg}`, systemKind: 'research-error' as const }
+                : m
+            ));
+            // Mark item as error in the list so the banner shows retry UI
+            setPendingResearch(prev => prev.map(r =>
+              r.reportId === item.reportId ? { ...r, status: 'error' as const, errorMessage: errMsg } : r
+            ));
           }
-          // Update ephemeral notice to "completed"
-          setMessages(prev => prev.map(m =>
-            m.id === pendingResearch.noticeId
-              ? { ...m, content: `**${pendingResearch.code}** 研究已完成，报告已自动关联到本次对话`, systemKind: 'research-done' as const }
-              : m
-          ));
-          setPendingResearch(null);
-        } else if (data.status === 'error') {
-          clearInterval(interval);
-          const errMsg: string = data.error_message || '未知错误';
-          // Update ephemeral notice to "error" with actual error_message
-          setMessages(prev => prev.map(m =>
-            m.id === pendingResearch.noticeId
-              ? { ...m, content: `**${pendingResearch.code}** 研究失败：${errMsg}`, systemKind: 'research-error' as const }
-              : m
-          ));
-          // Keep pendingResearch alive in error state so the top banner shows retry UI
-          setPendingResearch(prev => prev ? { ...prev, status: 'error', errorMessage: errMsg } : null);
+        } catch {
+          // poll silently
         }
-      } catch {
-        // poll silently
-      }
+      }));
     }, 3000);
     return () => clearInterval(interval);
-  }, [pendingResearch, loadConversations]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasActivePending, loadConversations]);
 
   /**
    * Trigger a new research for the given stock code.
@@ -672,14 +684,14 @@ export default function TongtianxiaoPage() {
         systemKind: 'research-pending',
       }]);
 
-      // Set pending so polling starts
-      setPendingResearch({
+      // Append to pending list so polling starts for this item too
+      setPendingResearch(prev => [...prev, {
         reportId: rd.id,
         code,
         stockName: rd.stock_name,
         conversationId: convId,
         noticeId,
-      });
+      }]);
     } catch (err) {
       console.error('Failed to trigger research', err);
     }
@@ -1117,24 +1129,24 @@ export default function TongtianxiaoPage() {
               )}
             </div>
 
-            {/* Research in-progress / error banner */}
-            {pendingResearch && pendingResearch.conversationId === activeId && (
-              pendingResearch.status === 'error' ? (
-                <div className="border-b border-destructive/30 bg-destructive/5 px-4 py-2 flex items-center gap-3 shrink-0">
+            {/* Research in-progress / error banners — one per tracked task for this conversation */}
+            {pendingResearch.filter(r => r.conversationId === activeId).map(item =>
+              item.status === 'error' ? (
+                <div key={item.reportId} className="border-b border-destructive/30 bg-destructive/5 px-4 py-2 flex items-center gap-3 shrink-0">
                   <X className="w-3.5 h-3.5 text-destructive shrink-0" />
                   <div className="flex-1 min-w-0 font-mono text-xs text-destructive">
                     <span className="font-bold">研究失败</span>
                     {'：'}
-                    <span className="font-bold">{pendingResearch.code}</span>
-                    {pendingResearch.stockName && ` · ${pendingResearch.stockName}`}
-                    {pendingResearch.errorMessage && (
-                      <span className="ml-1 opacity-80">— {pendingResearch.errorMessage}</span>
+                    <span className="font-bold">{item.code}</span>
+                    {item.stockName && ` · ${item.stockName}`}
+                    {item.errorMessage && (
+                      <span className="ml-1 opacity-80">— {item.errorMessage}</span>
                     )}
                   </div>
                   <button
                     onClick={() => {
-                      const { code, conversationId } = pendingResearch;
-                      setPendingResearch(null);
+                      const { code, conversationId, reportId } = item;
+                      setPendingResearch(prev => prev.filter(r => r.reportId !== reportId));
                       handleTriggerResearch(code, conversationId);
                     }}
                     className="shrink-0 flex items-center gap-1 px-2 py-1 border border-destructive/40 text-destructive hover:bg-destructive/10 font-mono text-[10px] uppercase transition-colors"
@@ -1142,7 +1154,7 @@ export default function TongtianxiaoPage() {
                     <RefreshCw className="w-3 h-3" /> 重试
                   </button>
                   <button
-                    onClick={() => setPendingResearch(null)}
+                    onClick={() => setPendingResearch(prev => prev.filter(r => r.reportId !== item.reportId))}
                     className="text-muted-foreground hover:text-foreground shrink-0"
                     title="关闭"
                   >
@@ -1150,15 +1162,15 @@ export default function TongtianxiaoPage() {
                   </button>
                 </div>
               ) : (
-                <div className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 flex items-center gap-3 shrink-0">
+                <div key={item.reportId} className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 flex items-center gap-3 shrink-0">
                   <Loader2 className="w-3.5 h-3.5 text-amber-500 animate-spin shrink-0" />
                   <div className="flex-1 min-w-0 font-mono text-xs text-amber-600 dark:text-amber-400">
-                    <span className="font-bold">{pendingResearch.code}</span>
-                    {pendingResearch.stockName && ` · ${pendingResearch.stockName}`}
+                    <span className="font-bold">{item.code}</span>
+                    {item.stockName && ` · ${item.stockName}`}
                     {' '}研究进行中，完成后将自动关联到本次对话…
                   </div>
                   <button
-                    onClick={() => setPendingResearch(null)}
+                    onClick={() => setPendingResearch(prev => prev.filter(r => r.reportId !== item.reportId))}
                     className="text-muted-foreground hover:text-foreground shrink-0"
                     title="取消追踪"
                   >

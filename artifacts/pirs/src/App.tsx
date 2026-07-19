@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { ClerkProvider, SignIn, SignUp, Show, useClerk } from '@clerk/react';
 import { publishableKeyFromHost } from '@clerk/react/internal';
-import { dark } from '@clerk/themes';
+
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -37,7 +37,6 @@ function stripBase(path: string): string {
 }
 
 const clerkAppearance = {
-  baseTheme: dark,
   cssLayerName: 'clerk',
   options: {
     logoPlacement: 'inside' as const,
@@ -45,41 +44,41 @@ const clerkAppearance = {
     logoImageUrl: `${window.location.origin}${basePath}/logo.svg`,
   },
   variables: {
-    colorPrimary: '#f59e0b',
-    colorForeground: '#fafaf9',
-    colorMutedForeground: '#a8a29e',
-    colorDanger: '#ef4444',
-    colorBackground: '#0a0a0a',
-    colorInput: '#1c1917',
-    colorInputForeground: '#fafaf9',
-    colorNeutral: '#44403c',
-    fontFamily: '"JetBrains Mono", monospace',
-    borderRadius: '0px',
+    colorPrimary: '#d97706',
+    colorForeground: '#1e2433',
+    colorMutedForeground: '#6b7280',
+    colorDanger: '#dc2626',
+    colorBackground: '#ffffff',
+    colorInput: '#f3f4f6',
+    colorInputForeground: '#1e2433',
+    colorNeutral: '#9ca3af',
+    fontFamily: '"Inter", sans-serif',
+    borderRadius: '4px',
   },
   elements: {
     rootBox: 'w-full flex justify-center',
-    cardBox: 'w-[420px] max-w-full overflow-hidden border border-[#44403c]',
-    card: '!shadow-none !border-0 !bg-[#0a0a0a] !rounded-none',
-    footer: '!shadow-none !border-0 !bg-[#0a0a0a] !rounded-none',
-    headerTitle: 'text-[#fafaf9] font-mono font-bold tracking-tight',
-    headerSubtitle: 'text-[#a8a29e] font-mono text-sm',
-    socialButtonsBlockButtonText: 'text-[#fafaf9] font-mono text-sm',
-    formFieldLabel: 'text-[#a8a29e] font-mono text-xs uppercase',
-    footerActionLink: 'text-[#f59e0b] font-mono text-sm',
-    footerActionText: 'text-[#a8a29e] font-mono text-sm',
-    dividerText: 'text-[#a8a29e] font-mono text-xs',
-    identityPreviewEditButton: 'text-[#f59e0b] font-mono',
-    formFieldSuccessText: 'text-[#22c55e] font-mono text-xs',
-    alertText: 'text-[#fafaf9] font-mono text-sm',
+    cardBox: 'w-[420px] max-w-full overflow-hidden shadow-md border border-[#e5e7eb]',
+    card: '!shadow-none !border-0 !bg-white',
+    footer: '!shadow-none !border-0 !bg-white',
+    headerTitle: 'text-[#1e2433] font-bold tracking-tight',
+    headerSubtitle: 'text-[#6b7280] text-sm',
+    socialButtonsBlockButtonText: 'text-[#374151] text-sm font-medium',
+    formFieldLabel: 'text-[#374151] text-xs font-medium uppercase tracking-wide',
+    footerActionLink: 'text-[#d97706] font-medium',
+    footerActionText: 'text-[#6b7280] text-sm',
+    dividerText: 'text-[#9ca3af] text-xs',
+    identityPreviewEditButton: 'text-[#d97706]',
+    formFieldSuccessText: 'text-[#16a34a] text-xs',
+    alertText: 'text-[#1e2433] text-sm',
     logoBox: 'mb-2',
     logoImage: 'w-10 h-10',
-    socialButtonsBlockButton: '!border !border-[#44403c] !bg-[#1c1917] hover:!bg-[#292524]',
-    formButtonPrimary: '!bg-[#f59e0b] !text-[#0a0a0a] hover:!bg-[#d97706] font-mono font-bold !rounded-none uppercase text-xs tracking-widest',
-    formFieldInput: '!bg-[#1c1917] !border-[#44403c] !text-[#fafaf9] font-mono text-sm !rounded-none focus:!border-[#f59e0b]',
-    footerAction: 'border-t border-[#44403c]',
-    dividerLine: '!bg-[#44403c]',
-    alert: '!border-[#44403c] !bg-[#1c1917]',
-    otpCodeFieldInput: '!bg-[#1c1917] !border-[#44403c] !text-[#fafaf9] !rounded-none',
+    socialButtonsBlockButton: '!border !border-[#e5e7eb] !bg-white hover:!bg-[#f9fafb]',
+    formButtonPrimary: '!bg-[#d97706] !text-white hover:!bg-[#b45309] font-bold uppercase text-xs tracking-widest',
+    formFieldInput: '!bg-[#f9fafb] !border-[#e5e7eb] !text-[#1e2433] text-sm focus:!border-[#d97706]',
+    footerAction: 'border-t border-[#f3f4f6]',
+    dividerLine: '!bg-[#e5e7eb]',
+    alert: '!border-[#fde68a] !bg-[#fffbeb]',
+    otpCodeFieldInput: '!bg-[#f9fafb] !border-[#e5e7eb] !text-[#1e2433]',
     formFieldRow: '',
     main: '',
   },

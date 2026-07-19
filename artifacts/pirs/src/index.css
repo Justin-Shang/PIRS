@@ -68,55 +68,55 @@
 }
 
 :root {
-  /* Dark Charcoal — readable, layered, amber accent */
-  --background: 220 16% 10%;
-  --foreground: 220 14% 93%;
-  --border: 220 14% 24%;
-  --input: 220 14% 20%;
-  --ring: 35 92% 50%;
+  /* Light Mode — clean, high-contrast, amber accent */
+  --background: 220 20% 97%;
+  --foreground: 220 20% 12%;
+  --border: 220 14% 86%;
+  --input: 220 14% 92%;
+  --ring: 35 92% 48%;
 
-  --card: 220 15% 15%;
-  --card-foreground: 220 14% 93%;
-  --card-border: 220 14% 22%;
+  --card: 0 0% 100%;
+  --card-foreground: 220 20% 12%;
+  --card-border: 220 14% 88%;
 
-  --popover: 220 15% 15%;
-  --popover-foreground: 220 14% 93%;
-  --popover-border: 220 14% 22%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 220 20% 12%;
+  --popover-border: 220 14% 88%;
 
   /* Amber */
-  --primary: 35 92% 50%;
-  --primary-foreground: 220 16% 8%;
+  --primary: 35 92% 48%;
+  --primary-foreground: 0 0% 100%;
 
-  --secondary: 220 14% 22%;
-  --secondary-foreground: 220 14% 93%;
+  --secondary: 220 14% 93%;
+  --secondary-foreground: 220 20% 20%;
 
-  --muted: 220 14% 19%;
-  --muted-foreground: 220 10% 62%;
+  --muted: 220 14% 94%;
+  --muted-foreground: 220 12% 46%;
 
-  --accent: 35 80% 20%;
-  --accent-foreground: 35 92% 65%;
+  --accent: 35 80% 94%;
+  --accent-foreground: 35 92% 32%;
 
-  --destructive: 0 72% 58%;
-  --destructive-foreground: 0 0% 98%;
+  --destructive: 0 72% 54%;
+  --destructive-foreground: 0 0% 100%;
 
-  --chart-1: 35 92% 50%;
-  --chart-2: 210 60% 58%;
-  --chart-3: 160 50% 45%;
-  --chart-4: 35 92% 32%;
-  --chart-5: 220 10% 62%;
+  --chart-1: 35 92% 48%;
+  --chart-2: 210 70% 52%;
+  --chart-3: 160 55% 38%;
+  --chart-4: 35 92% 65%;
+  --chart-5: 220 12% 55%;
 
-  --sidebar: 220 18% 8%;
-  --sidebar-foreground: 220 14% 88%;
-  --sidebar-border: 220 14% 18%;
-  --sidebar-primary: 35 92% 50%;
-  --sidebar-primary-foreground: 220 16% 8%;
-  --sidebar-accent: 220 14% 14%;
-  --sidebar-accent-foreground: 220 14% 88%;
-  --sidebar-ring: 35 92% 50%;
+  --sidebar: 220 20% 95%;
+  --sidebar-foreground: 220 20% 18%;
+  --sidebar-border: 220 14% 88%;
+  --sidebar-primary: 35 92% 48%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 220 14% 90%;
+  --sidebar-accent-foreground: 220 20% 18%;
+  --sidebar-ring: 35 92% 48%;
 
   --app-font-sans: 'Inter', sans-serif;
   --app-font-mono: 'JetBrains Mono', monospace;
-  --radius: 2px;
+  --radius: 4px;
 }
 
 .dark {

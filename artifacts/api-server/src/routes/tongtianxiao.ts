@@ -93,8 +93,33 @@ function buildWikiToolPrompt(pirsBaseUrl: string): string {
 - 如果用户未明确要求，不要自动推送；仅在用户确认后执行推送`;
 }
 
+// ─── Report context truncation constants ───────────────────────────────────
+/** Total character budget for the entire report context block injected into the system prompt. */
+const REPORT_CONTEXT_BUDGET = 12_000;
+/** Per-section character caps when the overall budget is tight. */
+const SECTION_CAPS = {
+  summary: 1_500,
+  financials: 2_000,
+  valuation: 1_500,
+  mdaAnalysis: 2_000,
+  industryAnalysis: 1_500,
+  competitionAnalysis: 1_500,
+  markdownReport: 4_000,
+} as const;
+
+/**
+ * Truncate a text section to `maxChars`, appending a note with the section
+ * name so the AI can cite which section was cut.
+ */
+function truncateSection(text: string, maxChars: number, sectionLabel: string): string {
+  if (text.length <= maxChars) return text;
+  return text.slice(0, maxChars) + `\n\n[「${sectionLabel}」内容已截断，仅展示前 ${maxChars} 字符]`;
+}
+
 /**
  * Build a context block from a research report to inject into Hermes as a system message.
+ * Sections are added in priority order (summary first, full report last) and each section
+ * is capped so the total stays within REPORT_CONTEXT_BUDGET characters.
  */
 async function buildReportContext(reportId: string): Promise<string | null> {
   const [report] = await db
@@ -104,44 +129,68 @@ async function buildReportContext(reportId: string): Promise<string | null> {
 
   if (!report) return null;
 
-  const parts: string[] = [];
-  parts.push(`# 研究报告上下文`);
-  parts.push(`**股票：** ${report.stockName}（${report.code}）`);
-  parts.push(`**问题：** ${report.question}`);
+  const header = [
+    `# 研究报告上下文`,
+    `**股票：** ${report.stockName}（${report.code}）`,
+    `**问题：** ${report.question}`,
+  ].join("\n");
+
+  const footer = `\n---\n以上是用户在对话中关联的研究报告。回答时请标注所引用的章节名称（如「摘要」「财务数据」等）。`;
+
+  // Priority-ordered sections: higher priority sections consume budget first.
+  type SectionEntry = { label: string; content: string; cap: number };
+  const sections: SectionEntry[] = [];
 
   if (report.summary) {
-    parts.push(`\n## 摘要\n${report.summary}`);
+    sections.push({ label: "摘要", content: report.summary, cap: SECTION_CAPS.summary });
   }
-
   if (report.financials) {
-    parts.push(`\n## 财务数据\n${JSON.stringify(report.financials, null, 2)}`);
+    const text = JSON.stringify(report.financials, null, 2);
+    sections.push({ label: "财务数据", content: text, cap: SECTION_CAPS.financials });
   }
-
   if (report.valuation) {
-    parts.push(`\n## 估值数据\n${JSON.stringify(report.valuation, null, 2)}`);
+    const text = JSON.stringify(report.valuation, null, 2);
+    sections.push({ label: "估值数据", content: text, cap: SECTION_CAPS.valuation });
   }
-
   if (report.mdaAnalysis) {
-    parts.push(`\n## 管理层讨论与分析\n${report.mdaAnalysis}`);
+    sections.push({ label: "管理层讨论与分析", content: report.mdaAnalysis, cap: SECTION_CAPS.mdaAnalysis });
   }
-
   if (report.industryAnalysis) {
-    parts.push(`\n## 行业分析\n${report.industryAnalysis}`);
+    sections.push({ label: "行业分析", content: report.industryAnalysis, cap: SECTION_CAPS.industryAnalysis });
   }
-
   if (report.competitionAnalysis) {
-    parts.push(`\n## 竞争分析\n${report.competitionAnalysis}`);
+    sections.push({ label: "竞争分析", content: report.competitionAnalysis, cap: SECTION_CAPS.competitionAnalysis });
   }
-
   if (report.markdownReport) {
-    // Use the full markdown report if available (may be long; truncate at 8000 chars to stay within context)
-    const truncated = report.markdownReport.length > 8000
-      ? report.markdownReport.slice(0, 8000) + "\n\n[报告内容已截断]"
-      : report.markdownReport;
-    parts.push(`\n## 完整研究报告\n${truncated}`);
+    sections.push({ label: "完整研究报告", content: report.markdownReport, cap: SECTION_CAPS.markdownReport });
   }
 
-  parts.push(`\n---\n以上是用户在对话中关联的研究报告。请基于上述数据和分析回答用户的问题。`);
+  // Compute remaining budget after fixed header/footer overhead.
+  let remaining = REPORT_CONTEXT_BUDGET - header.length - footer.length;
+  const includedSections: string[] = [];
+  const skippedSectionLabels: string[] = [];
+
+  for (const { label, content, cap } of sections) {
+    // Section markdown overhead: "\n## <label>\n" ≈ label.length + 6
+    const overhead = label.length + 6;
+    if (remaining <= overhead + 50) {
+      // No meaningful space left — note the omitted section.
+      skippedSectionLabels.push(label);
+      continue;
+    }
+    const effectiveCap = Math.min(cap, remaining - overhead);
+    const body = truncateSection(content, effectiveCap, label);
+    includedSections.push(`\n## ${label}\n${body}`);
+    remaining -= overhead + body.length;
+  }
+
+  const parts: string[] = [header, ...includedSections];
+
+  if (skippedSectionLabels.length > 0) {
+    parts.push(`\n> **注：** 因上下文长度限制，以下章节未能纳入本次注入：${skippedSectionLabels.join("、")}。如需查看，请直接询问具体内容。`);
+  }
+
+  parts.push(footer);
 
   return parts.join("\n");
 }

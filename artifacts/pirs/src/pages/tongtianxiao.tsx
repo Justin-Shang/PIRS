@@ -485,6 +485,35 @@ interface PendingResearch {
   status?: 'pending' | 'error';
   /** Error message from the research pipeline (status === 'error') */
   errorMessage?: string;
+  /** Unix ms timestamp when this item was created, used for 30-min expiry */
+  startedAt?: number;
+}
+
+const PENDING_RESEARCH_KEY = 'pirs:pendingResearch';
+const PENDING_RESEARCH_TTL_MS = 30 * 60 * 1000; // 30 minutes
+
+function loadPendingResearchFromStorage(): PendingResearch[] {
+  try {
+    const raw = localStorage.getItem(PENDING_RESEARCH_KEY);
+    if (!raw) return [];
+    const items: PendingResearch[] = JSON.parse(raw);
+    const now = Date.now();
+    return items.filter(item =>
+      // Keep items without a startedAt (legacy) and items within 30 min
+      !item.startedAt || (now - item.startedAt) < PENDING_RESEARCH_TTL_MS
+    );
+  } catch {
+    return [];
+  }
+}
+
+function savePendingResearchToStorage(items: PendingResearch[]) {
+  try {
+    // Only persist pending/active items (not errors that have already been seen)
+    localStorage.setItem(PENDING_RESEARCH_KEY, JSON.stringify(items));
+  } catch {
+    // storage quota exceeded — silently ignore
+  }
 }
 
 export default function TongtianxiaoPage() {
@@ -501,7 +530,7 @@ export default function TongtianxiaoPage() {
   const [reportPickerMode, setReportPickerMode] = useState<'new' | 'switch'>('new');
   const [availableReports, setAvailableReports] = useState<ReportOption[]>([]);
   const [loadingReports, setLoadingReports] = useState(false);
-  const [pendingResearch, setPendingResearch] = useState<PendingResearch[]>([]);
+  const [pendingResearch, setPendingResearch] = useState<PendingResearch[]>(() => loadPendingResearchFromStorage());
   const [bannerExpanded, setBannerExpanded] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const readerRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null);
@@ -546,7 +575,21 @@ export default function TongtianxiaoPage() {
       apiFetch(`/tongtianxiao/conversations/${activeId}`).then(r => r.json()),
     ])
       .then(([msgs, conv]) => {
-        setMessages(Array.isArray(msgs) ? msgs.filter((m: Message) => m.role !== 'system') : []);
+        const baseMessages: Message[] = Array.isArray(msgs)
+          ? msgs.filter((m: Message) => m.role !== 'system')
+          : [];
+        // Re-inject ephemeral notices for any pending research items tied to this conversation
+        // (they are lost on page refresh since they're not persisted to the DB)
+        const restored = pendingResearchRef.current.filter(
+          item => item.conversationId === activeId && (!item.status || item.status === 'pending')
+        );
+        const notices: Message[] = restored.map(item => ({
+          id: item.noticeId,
+          role: 'system' as const,
+          content: `已触发 **${item.code}** 的研究分析，预计 5 分钟完成，完成后将自动关联到本次对话…`,
+          systemKind: 'research-pending' as const,
+        }));
+        setMessages([...baseMessages, ...notices]);
         setActiveConv(conv as Conversation);
       })
       .catch(() => {
@@ -581,6 +624,11 @@ export default function TongtianxiaoPage() {
   // Keep ref in sync so the polling interval always sees the latest list
   useEffect(() => {
     pendingResearchRef.current = pendingResearch;
+  }, [pendingResearch]);
+
+  // Persist pendingResearch to localStorage on every change
+  useEffect(() => {
+    savePendingResearchToStorage(pendingResearch);
   }, [pendingResearch]);
 
   // Poll for pending research completion and auto-link to conversation
@@ -692,6 +740,7 @@ export default function TongtianxiaoPage() {
         stockName: rd.stock_name,
         conversationId: convId,
         noticeId,
+        startedAt: Date.now(),
       }]);
     } catch (err) {
       console.error('Failed to trigger research', err);

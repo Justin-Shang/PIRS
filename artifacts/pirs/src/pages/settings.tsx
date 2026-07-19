@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useGetSettings, useUpdateSettings, useGenerateApiKey, useRevokeApiKey, useGetProfile, useUpdateProfile } from '@workspace/api-client-react';
-import { Key, Server, Clock, Plus, Trash2, Copy, Check, Brain, Edit2, Save, X, UserCircle, Bot, Wifi, Loader2, CheckCircle2, XCircle } from 'lucide-react';
+import { Key, Server, Clock, Plus, Trash2, Copy, Check, Brain, Edit2, Save, X, UserCircle, Bot, Wifi, Loader2, CheckCircle2, XCircle, Globe } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 
 // ─── types ────────────────────────────────────────────────────────────────────
@@ -13,6 +13,8 @@ type HermesConfig = {
   description: string;
   model_name: string;
   tenant_id: string;
+  wiki_url: string;
+  wiki_token: string;
 };
 
 type TestResult = { ok: boolean; latency_ms?: number; error?: string; status?: number } | null;
@@ -358,7 +360,7 @@ export default function SettingsPage() {
 
   // Hermes config
   const [hermes, setHermes] = useState<HermesConfig>({
-    enabled: false, endpoint_url: '', auth_token: '', timeout_ms: 30000, description: '', model_name: 'tongtianxiao', tenant_id: 'default',
+    enabled: false, endpoint_url: '', auth_token: '', timeout_ms: 30000, description: '', model_name: 'tongtianxiao', tenant_id: 'default', wiki_url: '', wiki_token: '',
   });
   const [hermesTokenEditing, setHermesTokenEditing] = useState(false);
   const [hermesShowToken, setHermesShowToken] = useState(false);
@@ -366,6 +368,12 @@ export default function SettingsPage() {
   const [hermesSaving, setHermesSaving] = useState(false);
   const [testResult, setTestResult] = useState<TestResult>(null);
   const [testing, setTesting] = useState(false);
+
+  // Wiki config (stored inside hermesConfig JSON)
+  const [wikiTokenEditing, setWikiTokenEditing] = useState(false);
+  const [wikiShowToken, setWikiShowToken] = useState(false);
+  const [wikiTestResult, setWikiTestResult] = useState<TestResult>(null);
+  const [wikiTesting, setWikiTesting] = useState(false);
 
   useEffect(() => {
     if (settings) {
@@ -382,6 +390,8 @@ export default function SettingsPage() {
           description:  hc.description  ?? '',
           model_name:   (hc as any).model_name   ?? 'tongtianxiao',
           tenant_id:    (hc as any).tenant_id    ?? 'default',
+          wiki_url:     (hc as any).wiki_url     ?? '',
+          wiki_token:   (hc as any).wiki_token   ?? '',  // masked value from server
         });
       }
     }
@@ -433,6 +443,28 @@ export default function SettingsPage() {
       setTestResult({ ok: false, error: String(e) });
     } finally {
       setTesting(false);
+    }
+  };
+
+  const handleTestWikiPush = async () => {
+    setWikiTesting(true);
+    setWikiTestResult(null);
+    try {
+      const apiKey = localStorage.getItem('pirs_api_key') || '';
+      const resp = await fetch('/api/wiki/push-ui', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({ title: 'PIRS 连通性测试', content: `# PIRS 连通性测试\n\n此推送由 PIRS 设置页发起，用于验证 Wiki Endpoint 连通性。\n\n时间：${new Date().toLocaleString('zh-CN')}` }),
+      });
+      const data = await resp.json();
+      setWikiTestResult(data);
+    } catch (e) {
+      setWikiTestResult({ ok: false, error: String(e) });
+    } finally {
+      setWikiTesting(false);
     }
   };
 
@@ -677,6 +709,103 @@ export default function SettingsPage() {
 
         <p className="text-xs text-muted-foreground">
           PIRS 使用 Bearer Token 调用 Hermes；Hermes 回调 PIRS 时使用上方生成的 Agent API Key。
+        </p>
+      </section>
+
+      {/* ── Wiki 集成 ─────────────────────────────────── */}
+      <section className="border border-border bg-card p-6 space-y-5">
+        <div className="flex items-center justify-between">
+          <h2 className="font-mono text-sm uppercase font-bold flex items-center gap-2">
+            <Globe className="w-4 h-4 text-primary" /> Wiki 集成
+          </h2>
+          <div className="flex items-center gap-2">
+            {hermes.wiki_url && (
+              <button
+                onClick={handleTestWikiPush}
+                disabled={wikiTesting}
+                className="flex items-center gap-1.5 px-3 py-1.5 border border-border text-muted-foreground hover:border-primary hover:text-primary font-mono text-xs uppercase transition-colors disabled:opacity-50"
+              >
+                {wikiTesting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wifi className="w-3.5 h-3.5" />}
+                {wikiTesting ? '推送中...' : '测试推送'}
+              </button>
+            )}
+            {hermesDirty && (
+              <button
+                onClick={handleSaveHermes}
+                disabled={hermesSaving}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-primary text-primary-foreground font-mono font-bold text-xs uppercase hover:bg-primary/90 disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {hermesSaving ? '保存中...' : '保存'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Wiki push test result */}
+        {wikiTestResult && (
+          <div className={`flex items-center gap-3 px-4 py-3 border font-mono text-sm ${wikiTestResult.ok ? 'border-green-500/40 bg-green-500/5 text-green-400' : 'border-destructive/40 bg-destructive/5 text-destructive'}`}>
+            {wikiTestResult.ok
+              ? <CheckCircle2 className="w-4 h-4 shrink-0" />
+              : <XCircle className="w-4 h-4 shrink-0" />}
+            <span>
+              {wikiTestResult.ok
+                ? `推送成功 · Wiki 端已接收`
+                : `推送失败：${wikiTestResult.error}`}
+            </span>
+          </div>
+        )}
+
+        <div className="grid gap-4 max-w-xl">
+          {/* Wiki Endpoint URL */}
+          <div>
+            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">Wiki Endpoint URL</label>
+            <input
+              value={hermes.wiki_url}
+              onChange={e => { setHermes(h => ({ ...h, wiki_url: e.target.value })); setHermesDirty(true); setWikiTestResult(null); }}
+              className="w-full bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary"
+              placeholder="https://your-wiki.example.com/api/pages"
+            />
+            <p className="text-[10px] text-muted-foreground mt-1">PIRS 和 Hermes 会向此地址发送 POST 请求，携带 {'{title, content, source, pushed_at}'}</p>
+          </div>
+
+          {/* Wiki Token */}
+          <div>
+            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">Wiki Token（可选）</label>
+            <div className="flex gap-2">
+              {wikiTokenEditing ? (
+                <input
+                  type={wikiShowToken ? 'text' : 'password'}
+                  value={hermes.wiki_token}
+                  onChange={e => { setHermes(h => ({ ...h, wiki_token: e.target.value })); setHermesDirty(true); }}
+                  autoFocus
+                  className="flex-1 bg-background border border-primary px-3 py-2 font-mono text-sm focus:outline-none"
+                  placeholder="Bearer token / API key"
+                />
+              ) : (
+                <div className="flex-1 bg-background border border-border px-3 py-2 font-mono text-sm text-muted-foreground">
+                  {hermes.wiki_token ? hermes.wiki_token : <span className="opacity-40">（未配置）</span>}
+                </div>
+              )}
+              <button
+                onClick={() => setWikiShowToken(v => !v)}
+                className="px-3 border border-border text-muted-foreground hover:text-foreground font-mono text-xs"
+              >
+                {wikiShowToken ? '隐藏' : '显示'}
+              </button>
+              <button
+                onClick={() => { setWikiTokenEditing(v => !v); if (!wikiTokenEditing) setHermes(h => ({ ...h, wiki_token: '' })); }}
+                className="px-3 border border-border text-muted-foreground hover:text-primary font-mono text-xs"
+              >
+                {wikiTokenEditing ? '取消' : '修改'}
+              </button>
+            </div>
+            <p className="text-[10px] text-muted-foreground mt-1">若 Wiki 系统需要鉴权，将作为 Authorization: Bearer &lt;token&gt; 头发送</p>
+          </div>
+        </div>
+
+        <p className="text-xs text-muted-foreground">
+          配置后可在报告页手动「推送到 Wiki」，或让 Hermes 通过 <code className="font-mono text-xs bg-muted px-1">POST /api/wiki/push</code>（API Key 鉴权）主动写入。
         </p>
       </section>
 

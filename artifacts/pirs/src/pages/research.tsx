@@ -4,13 +4,15 @@ import {
   useStartResearch, 
   useGetResearch, 
   useListResearch, 
+  useGetSettings,
   getGetResearchQueryKey,
   ResearchReport
 } from '@workspace/api-client-react';
-import { FileText, Loader2, Play, AlertCircle, RefreshCw, BarChart, FileJson, ChevronRight, ChevronLeft, MessageSquare, TrendingUp, Clock, ShieldAlert, Target, Quote, Send } from 'lucide-react';
+import { FileText, Loader2, Play, AlertCircle, RefreshCw, BarChart, FileJson, ChevronRight, ChevronLeft, MessageSquare, TrendingUp, Clock, ShieldAlert, Target, Quote, Send, Upload } from 'lucide-react';
 import { formatMultiplier, formatPercent } from '@/lib/format';
 import { LineChart, Line, BarChart as ReBarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer } from 'recharts';
 import { AIChatPanel, type AIChatPanelHandle } from '@/components/chat/AIChatPanel';
+import { useToast } from '@/hooks/use-toast';
 
 // Quick prompts that link to the research report content
 const RESEARCH_PROMPTS = [
@@ -32,9 +34,39 @@ export default function Research() {
   const [chatOpen, setChatOpen] = useState(true);
 
   const chatPanelRef = useRef<AIChatPanelHandle>(null);
+  const { toast } = useToast();
 
   const startMutation = useStartResearch();
   const { data: historyList, refetch: refetchHistory } = useListResearch();
+  const { data: settings } = useGetSettings();
+  const wikiUrl = (settings as any)?.hermes_config?.wiki_url as string | undefined;
+
+  const [wikiPushing, setWikiPushing] = useState(false);
+
+  const handleWikiPush = async (reportId: string) => {
+    setWikiPushing(true);
+    try {
+      const apiKey = localStorage.getItem('pirs_api_key') || '';
+      const resp = await fetch('/api/wiki/push-ui', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({ report_id: reportId }),
+      });
+      const data = await resp.json();
+      if (data.ok) {
+        toast({ title: '推送成功', description: '报告已写入 Wiki' });
+      } else {
+        toast({ title: '推送失败', description: data.error || '未知错误', variant: 'destructive' });
+      }
+    } catch (e) {
+      toast({ title: '推送失败', description: String(e), variant: 'destructive' });
+    } finally {
+      setWikiPushing(false);
+    }
+  };
   
   // Use polling if report is active and not done
   const { data: activeReport } = useGetResearch(activeReportId || '', {
@@ -174,6 +206,8 @@ export default function Research() {
               onResearchPrompt={activeReport.status === 'done' ? handleResearchPrompt : undefined}
               onQuoteSection={activeReport.status === 'done' ? handleQuoteIntoChat : undefined}
               onDirectSend={activeReport.status === 'done' ? handleDirectSend : undefined}
+              onWikiPush={activeReport.status === 'done' && wikiUrl ? () => handleWikiPush(activeReport.id) : undefined}
+              wikiPushing={wikiPushing}
             />
           )
         ) : (
@@ -224,9 +258,11 @@ interface ReportViewerProps {
   onResearchPrompt?: (prompt: string) => void;
   onQuoteSection?: (text: string) => void;
   onDirectSend?: (message: string) => void;
+  onWikiPush?: () => void;
+  wikiPushing?: boolean;
 }
 
-function ReportViewer({ report, onResearchPrompt, onQuoteSection, onDirectSend }: ReportViewerProps) {
+function ReportViewer({ report, onResearchPrompt, onQuoteSection, onDirectSend, onWikiPush, wikiPushing }: ReportViewerProps) {
   const [selectionBubble, setSelectionBubble] = useState<SelectionBubble | null>(null);
   const [bubbleExpanded, setBubbleExpanded] = useState(false);
   const [bubbleInput, setBubbleInput] = useState('');
@@ -546,6 +582,17 @@ function ReportViewer({ report, onResearchPrompt, onQuoteSection, onDirectSend }
           <span className="ml-auto text-sm font-mono text-muted-foreground">
             {new Date(report.created_at).toLocaleString()}
           </span>
+          {onWikiPush && (
+            <button
+              onClick={onWikiPush}
+              disabled={wikiPushing}
+              className="flex items-center gap-1.5 px-3 py-1.5 border border-border text-muted-foreground hover:border-primary hover:text-primary font-mono text-xs uppercase transition-colors disabled:opacity-50 shrink-0"
+              title="将此报告推送到 Wiki"
+            >
+              {wikiPushing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+              {wikiPushing ? '推送中...' : '推送到 Wiki'}
+            </button>
+          )}
         </div>
         <div className="bg-background border border-border p-4 font-mono text-sm text-foreground/80">
           <span className="text-primary mr-2">Q:</span> {report.question}

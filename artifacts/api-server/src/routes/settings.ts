@@ -35,6 +35,10 @@ async function formatSettings(s: typeof settingsTable.$inferSelect) {
       description:  (hc.description  as string)   ?? "",
       model_name:   (hc.model_name   as string)   ?? "tongtianxiao",
       tenant_id:    (hc.tenant_id    as string)   ?? "default",
+      wiki_url:     (hc.wiki_url     as string)   ?? "",
+      wiki_token:   (hc.wiki_token   as string)
+                      ? maskKey(hc.wiki_token as string)
+                      : "",
     },
     tushare_token: s.tushareToken ? maskKey(s.tushareToken) : null,
     cron_watchlist_refresh: s.cronWatchlistRefresh,
@@ -67,16 +71,28 @@ router.put("/settings", async (req, res): Promise<void> => {
   if (cron_screening != null) updates.cronScreening = cron_screening;
   if (default_screening_framework_id !== undefined) updates.defaultScreeningFrameworkId = default_screening_framework_id;
   if (hermes_config != null) {
-    // Merge with existing to preserve auth_token if not re-submitted
+    // Merge with existing to preserve auth_token and wiki_token if not re-submitted.
+    // maskKey() produces "<8 chars>...<4 chars>", so we detect a masked value by comparing
+    // against maskKey(storedValue). If the submitted value is empty or matches the masked
+    // placeholder, keep the previously stored real value.
     const [existing] = await db.select().from(settingsTable).where(eq(settingsTable.id, "default"));
     const prev = (existing?.hermesConfig as Record<string, unknown>) || {};
+
+    const isUnchangedSecret = (submitted: unknown, stored: unknown): boolean => {
+      if (!submitted) return true;                               // empty → keep stored
+      if (!stored) return false;                                 // no stored value → accept submitted
+      return String(submitted) === maskKey(String(stored));      // submitted equals masked form of stored → keep stored
+    };
+
     updates.hermesConfig = {
       ...prev,
       ...hermes_config,
-      // Don't overwrite stored token with masked placeholder
-      ...(hermes_config.auth_token && !hermes_config.auth_token.includes("•")
-        ? { auth_token: hermes_config.auth_token }
-        : { auth_token: prev.auth_token ?? "" }),
+      auth_token: isUnchangedSecret(hermes_config.auth_token, prev.auth_token)
+        ? (prev.auth_token ?? "")
+        : hermes_config.auth_token,
+      wiki_token: isUnchangedSecret(hermes_config.wiki_token, prev.wiki_token)
+        ? (prev.wiki_token ?? "")
+        : hermes_config.wiki_token,
     };
   }
 

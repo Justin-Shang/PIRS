@@ -272,6 +272,10 @@ function summarizeOutput(name: string, outputStr?: string): string {
       if (typeof out === 'string') return out.split('\n')[0].slice(0, 80);
       return '';
     }
+    if (lname === 'push_to_wiki') {
+      if (output.ok === true) return '已成功推送到 Wiki';
+      if (output.ok === false) return `推送失败：${String(output.error || '未知错误').slice(0, 60)}`;
+    }
     if (typeof output === 'string') return output.slice(0, 80);
     if (Array.isArray(output)) return `${output.length} 项结果`;
     const firstStr = Object.values(output).find((v): v is string => typeof v === 'string');
@@ -283,12 +287,24 @@ function summarizeOutput(name: string, outputStr?: string): string {
   }
 }
 
+// Parse wiki push result from an output string
+function parseWikiPushResult(outputStr?: string): { ok: boolean; error?: string } | null {
+  if (!outputStr) return null;
+  try {
+    const parsed = JSON.parse(outputStr);
+    if (typeof parsed.ok === 'boolean') return { ok: parsed.ok, error: parsed.error };
+  } catch {}
+  return null;
+}
+
 // ── Tool call collapsible card ──
 function ToolCallCard({ call, onToggle }: { call: ToolCall; onToggle: () => void }) {
   const isDone = call.status === 'done';
   const label = getToolLabel(call.name);
   const inputSummary = summarizeInput(call.name, call.input);
   const outputSummary = summarizeOutput(call.name, call.output);
+  const isWikiPush = call.name.toLowerCase() === 'push_to_wiki';
+  const wikiResult = isWikiPush && isDone ? parseWikiPushResult(call.output) : null;
 
   return (
     <div className="border border-border/60 bg-background/50 text-xs font-mono mt-2 first:mt-0">
@@ -297,7 +313,7 @@ function ToolCallCard({ call, onToggle }: { call: ToolCall; onToggle: () => void
         className="w-full flex items-center gap-2 px-3 py-2 hover:bg-muted/30 transition-colors text-left"
       >
         {isDone ? (
-          <CheckCircle2 className="w-3 h-3 text-primary/70 shrink-0" />
+          <CheckCircle2 className={`w-3 h-3 shrink-0 ${isWikiPush && wikiResult?.ok === false ? 'text-red-400/70' : 'text-primary/70'}`} />
         ) : (
           <Clock className="w-3 h-3 text-amber-500 shrink-0 animate-pulse" />
         )}
@@ -312,7 +328,7 @@ function ToolCallCard({ call, onToggle }: { call: ToolCall; onToggle: () => void
         {call.collapsed && (
           <span className="text-muted-foreground truncate flex-1 min-w-0">
             {isDone && outputSummary
-              ? <span className="text-foreground/60"> · {outputSummary}</span>
+              ? <span className={isWikiPush ? (wikiResult?.ok === false ? 'text-red-400/80' : 'text-primary/70') : 'text-foreground/60'}> · {outputSummary}</span>
               : inputSummary
                 ? <span> · {inputSummary}</span>
                 : null}
@@ -325,6 +341,29 @@ function ToolCallCard({ call, onToggle }: { call: ToolCall; onToggle: () => void
           <ChevronDown className="w-3 h-3 text-muted-foreground shrink-0" />
         )}
       </button>
+
+      {/* Wiki push result banner — shown inline even when collapsed */}
+      {isWikiPush && isDone && wikiResult && (
+        <div className={`px-3 py-2 border-t flex items-start gap-2 ${wikiResult.ok ? 'border-primary/20 bg-primary/5' : 'border-red-500/20 bg-red-500/5'}`}>
+          {wikiResult.ok ? (
+            <>
+              <CheckCircle2 className="w-3.5 h-3.5 text-primary shrink-0 mt-0.5" />
+              <div>
+                <span className="text-primary font-semibold">已推送到 Wiki</span>
+                {inputSummary && (
+                  <span className="text-muted-foreground ml-1.5">· {inputSummary}</span>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <span className="text-red-400 font-semibold shrink-0">推送失败</span>
+              <span className="text-red-400/80 break-all">{wikiResult.error || '未知错误'}</span>
+            </>
+          )}
+        </div>
+      )}
+
       {!call.collapsed && (
         <div className="border-t border-border/40 px-3 py-2 space-y-2">
           {call.input && (

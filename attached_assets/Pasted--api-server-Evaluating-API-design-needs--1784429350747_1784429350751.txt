@@ -1,0 +1,159 @@
+我先把 `api_server` 的请求头、会话参数和接口形态补齐，然后给你一版可直接落地到“通天晓”这个前端/后端链路的接口方案。
+**Evaluating API design needs**
+
+I think the user's request for "接口方案" might relate to an existing repository, so we should definitely provide a design. It seems using memory is likely necessary given the project's specifics and prior context, even if a quick memory pass isn't required due to the summary. I might need to update myself on API server documentation and headers. Inspecting relevant docs for request formats and headers will be helpful, so I’ll ensure to provide a clear update to the user before moving forward!
+
+
+
+我补一眼官方 API Server 文档里的接入示例，尽量把方案写成你可以直接交给后端同学开工的版本。
+**Exploring request expectations**
+
+I think I should check the exact request body expectations in the documentation. It might just be the standard OpenAI format that’s sufficient. I need to read through sections on session key validation and how the responses work out. It could be helpful to find some examples as well. I’ll search the docs for the api-server feature page to gather more details. That should guide me better!
+
+
+
+**Considering API recommendations**
+
+I’m thinking about some recommendations for handling backend operations. First, I could suggest that the backend creates a conversation_id. Then, it should call Hermes with the appropriate endpoint, including the conversation data in the format `web:{appUserId}:{conversationId}` and ensure to store that information securely with the necessary authorization. If needed, streaming responses might be useful. Additionally, if cancellation is necessary, using the `/v1/runs` API could enhance the streaming experience.
+
+**Considering API requests**
+
+I’m thinking about using both methods for frontend-internal continuity. The `/v1/responses` endpoint supports `conversation`, which automatically links to the latest response—much simpler than tracking `previous_response_id`. The `X-Hermes-Session-Key` will maintain stable session continuity across requests, independent of response storage. This approach can help preserve the same dashboard entry and session history. I'm considering keeping it simple by listing required and recommended headers. Overall, it looks beneficial for maintaining session stability.
+
+
+**推荐方案**
+- 以“通天晓”这套现有 `Hermes profile` 作为唯一 Agent 后端，继续保留 QQ 入口，同时给它打开 `api_server`。
+- 前端不要直连 Hermes，采用 `前端 -> 你的业务后端 -> 通天晓 API Server`。
+- Hermes 侧优先使用 `POST /v1/responses`，因为它天然支持服务端多轮上下文、工具调用链保留、SSE 流式输出。[api-server.md:L111-L183](file:///Users/bytedance/Documents/trae_projects/hermes-agent/website/docs/user-guide/features/api-server.md#L111-L183)
+- 这样可以完整复用“通天晓”已有的 `Profile`、`Skill`、`loop`、模型路由和工具能力，而不会和 QQ 串会话。[api-server.md:L7-L12](file:///Users/bytedance/Documents/trae_projects/hermes-agent/website/docs/user-guide/features/api-server.md#L7-L12)
+
+**Hermes 侧配置**
+- 在“通天晓”对应的 profile `.env` 里打开 API Server，而不是新起一套 Hermes。
+- 建议配置：
+```bash
+API_SERVER_ENABLED=true
+API_SERVER_HOST=127.0.0.1
+API_SERVER_PORT=8662
+API_SERVER_KEY=replace-with-strong-token
+API_SERVER_MODEL_NAME=tongtianxiao
+```
+- 如果你的业务后端和 Hermes 不在一台机器，再把 `API_SERVER_HOST` 改成 `0.0.0.0`，并配好 `API_SERVER_KEY`，必要时再加反向代理和 IP 白名单。[api-server.md:L314-L340](file:///Users/bytedance/Documents/trae_projects/hermes-agent/website/docs/user-guide/features/api-server.md#L314-L340)
+- `model` 字段对 Hermes 来说主要是兼容前端生态，真实用哪个模型、哪套 routing，仍然由通天晓这个 profile 自己的服务端配置决定。[api-server.md:L426-L430](file:///Users/bytedance/Documents/trae_projects/hermes-agent/website/docs/user-guide/features/api-server.md#L426-L430)
+
+**接口分层**
+- 你的前端只调你自己的业务后端。
+- 你的业务后端只调通天晓的 Hermes API Server。
+- 这样前端不用知道 `API_SERVER_KEY`，也不用直接暴露 Hermes 的高权限工具面。
+
+**你对前端暴露的接口**
+- `POST /api/tongtianxiao/conversations`
+  - 创建前端会话，返回 `conversation_id`
+- `POST /api/tongtianxiao/messages`
+  - 发送一条用户消息，触发一次 Agent 任务
+- `GET /api/tongtianxiao/messages/stream?conversation_id=...`
+  - 订阅流式输出，前端用 SSE 展示思考结果和工具进度
+- `POST /api/tongtianxiao/runs/{run_id}/stop`
+  - 用户手动停止长任务
+- `GET /api/tongtianxiao/conversations/{conversation_id}/history`
+  - 读取你自己业务库中的聊天记录
+
+**推荐的前端请求体**
+```json
+{
+  "conversation_id": "conv_20260719_001",
+  "message": "帮我分析一下最近国产 AI Agent 产品的竞争格局",
+  "attachments": [],
+  "metadata": {
+    "user_id": "u_12345",
+    "tenant_id": "default"
+  }
+}
+```
+
+**业务后端到 Hermes 的映射**
+- 前端的 `conversation_id` 保留你自己的业务语义。
+- 后端把它映射成 Hermes 的稳定会话键：
+  - `X-Hermes-Session-Key: tongtianxiao:web:{tenant_id}:{user_id}:{conversation_id}`
+- 同时在 `/v1/responses` 里传：
+  - `conversation: tongtianxiao:web:{tenant_id}:{user_id}:{conversation_id}`
+- 这样前端内部会话连续性稳定，但不会和 QQ 共用上下文。
+
+**调用 Hermes 的推荐方式**
+- 推荐接口：`POST /v1/responses`
+- 推荐 Header：
+  - `Authorization: Bearer <API_SERVER_KEY>`
+  - `Content-Type: application/json`
+  - `X-Hermes-Session-Key: tongtianxiao:web:default:u_12345:conv_20260719_001`
+  - `Idempotency-Key: <message_uuid>`
+- 推荐 Body：
+```json
+{
+  "model": "tongtianxiao",
+  "input": "帮我分析一下最近国产 AI Agent 产品的竞争格局",
+  "instructions": "你是通天晓，面向前端用户输出。优先给出结论、结构化要点和必要依据。",
+  "conversation": "tongtianxiao:web:default:u_12345:conv_20260719_001",
+  "store": true,
+  "stream": true
+}
+```
+- `instructions` 会叠加在 Hermes 自己的核心系统提示上，不会把通天晓原本的技能、工具、路由能力覆盖掉。[api-server.md:L306-L313](file:///Users/bytedance/Documents/trae_projects/hermes-agent/website/docs/user-guide/features/api-server.md#L306-L313)
+
+**为什么选 `/v1/responses`**
+- 多轮最自然，不需要你每次把全部历史重新拼回去。[api-server.md:L113-L183](file:///Users/bytedance/Documents/trae_projects/hermes-agent/website/docs/user-guide/features/api-server.md#L113-L183)
+- 工具调用链会被服务端保留，适合通天晓这类会用搜索、文件、终端、Skill 的 Agent。
+- 后续你想接停止、状态查看、重连恢复，也更顺滑。
+- 如果你只是做非常轻的单轮问答，也可以用 `POST /v1/chat/completions`，但不如 `responses` 适合 Agent 场景。[api-server.md:L54-L109](file:///Users/bytedance/Documents/trae_projects/hermes-agent/website/docs/user-guide/features/api-server.md#L54-L109)
+
+**如果你要“任务态”更强**
+- 第二阶段可以切到 `Runs API`：
+  - `POST /v1/runs`
+  - `GET /v1/runs/{run_id}`
+  - `GET /v1/runs/{run_id}/events`
+  - `POST /v1/runs/{run_id}/stop`
+- 它更适合长任务、进度面板、可停止任务和前端重连恢复。[api-server.md:L228-L269](file:///Users/bytedance/Documents/trae_projects/hermes-agent/website/docs/user-guide/features/api-server.md#L228-L269)
+- 如果你现在只是先把通天晓接进前端，第一版先用 `/v1/responses` 就够了。
+
+**会话规范**
+- QQ 和前端必须分离会话，不共享 `session_key`。
+- 建议统一规则：
+  - QQ：沿用 Hermes 当前平台会话规则
+  - Web：`tongtianxiao:web:{tenant}:{user}:{conversation}`
+- Hermes 本身的会话键就会按平台和会话来源隔离，你这样做最稳。[session.py:L600-L665](file:///Users/bytedance/Documents/trae_projects/hermes-agent/gateway/session.py#L600-L665)
+
+**后端落库建议**
+- 你的业务库至少存这几项：
+  - `conversation_id`
+  - `user_id`
+  - `hermes_session_key`
+  - `last_response_id`
+  - `status`
+  - `created_at`
+  - `updated_at`
+- 如果你用 `/v1/responses`，建议把 Hermes 返回的 `response.id` 也记下来，便于排查与追踪。
+- 如果以后改成 `previous_response_id` 链式模式，也能平滑迁移。
+
+**最小可用流程**
+- 前端创建会话，拿到 `conversation_id`
+- 前端发消息到你的后端
+- 后端组装 `X-Hermes-Session-Key` 和 `conversation`
+- 后端调用通天晓的 `POST /v1/responses`
+- 后端把 SSE 原样转发给前端
+- 前端展示最终回答和中间进度
+- 用户点停止时，第一版先断前端流；第二版接 `Runs API` 再做真正停止
+
+**安全建议**
+- 不要让浏览器直接持有 `API_SERVER_KEY`
+- Hermes API Server 尽量只对业务后端开放
+- 如果必须跨机器访问，优先 `Nginx + HTTPS + 内网白名单`
+- Hermes 这层是高权限 Agent，默认就有终端和文件能力，权限面一定要收紧。[api-server.md:L322-L328](file:///Users/bytedance/Documents/trae_projects/hermes-agent/website/docs/user-guide/features/api-server.md#L322-L328)
+
+**一句话落地版**
+- 通天晓继续跑原来的 profile 和 QQ
+- 给通天晓同一个实例打开 `api_server`
+- 你的后端用 `POST /v1/responses`
+- 用 `X-Hermes-Session-Key + conversation_id` 做前端内会话隔离
+- 不做跨端共享
+
+如果你要，我下一步可以直接给你两样之一：
+- 一份“你的后端调用通天晓 Hermes”的 `curl`/Node.js 示例
+- 一份“前端 SSE + 后端转发”的最小代码骨架

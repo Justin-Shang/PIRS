@@ -518,6 +518,7 @@ function savePendingResearchToStorage(items: PendingResearch[]) {
 
 export default function TongtianxiaoPage() {
   const [configured, setConfigured] = useState<boolean | null>(null);
+  const [configErrorDetail, setConfigErrorDetail] = useState<string | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [activeConv, setActiveConv] = useState<Conversation | null>(null);
@@ -542,7 +543,12 @@ export default function TongtianxiaoPage() {
   useEffect(() => {
     apiFetch('/tongtianxiao/check')
       .then(r => r.json())
-      .then((d: { configured: boolean }) => setConfigured(d.configured))
+      .then((d: { configured: boolean; error?: string; detail?: string }) => {
+        setConfigured(d.configured);
+        if (!d.configured && d.detail) {
+          setConfigErrorDetail(d.detail);
+        }
+      })
       .catch(() => setConfigured(false));
   }, []);
 
@@ -876,11 +882,25 @@ export default function TongtianxiaoPage() {
       });
 
       if (!resp.ok || !resp.body) {
-        const errText = await resp.text();
+        let errMsg = '未知错误';
+        try {
+          const errJson = await resp.json() as { error?: string; detail?: string };
+          if (errJson.error === 'hermes_config_invalid') {
+            errMsg = `请检查 Agent 端点配置：${errJson.detail || '配置不完整'}`;
+          } else if (errJson.error === 'hermes_not_configured') {
+            errMsg = 'Agent 未启用，请前往设置页面配置';
+          } else if (errJson.detail) {
+            errMsg = errJson.detail;
+          } else if (errJson.error) {
+            errMsg = errJson.error;
+          }
+        } catch {
+          errMsg = await resp.text().catch(() => '未知错误');
+        }
         setMessages(prev => {
           const next = [...prev];
           const last = next[next.length - 1];
-          if (last?.streaming) next[next.length - 1] = { ...last, content: `错误: ${errText}`, streaming: false };
+          if (last?.streaming) next[next.length - 1] = { ...last, content: `⚠ ${errMsg}`, streaming: false };
           return next;
         });
         setStreaming(false);
@@ -1012,15 +1032,20 @@ export default function TongtianxiaoPage() {
 
   // ── Not configured banner ──
   if (configured === false) {
+    const isInvalid = !!configErrorDetail;
     return (
       <div className="flex flex-col items-center justify-center h-full gap-6 text-center px-8">
         <div className="w-16 h-16 rounded-none border border-primary/30 flex items-center justify-center">
           <Bot className="w-8 h-8 text-primary/60" />
         </div>
         <div>
-          <h2 className="font-mono font-bold text-xl uppercase text-foreground">AI 对话未配置</h2>
+          <h2 className="font-mono font-bold text-xl uppercase text-foreground">
+            {isInvalid ? 'Agent 配置不完整' : 'AI 对话未配置'}
+          </h2>
           <p className="text-muted-foreground text-sm mt-2 max-w-sm">
-            请先在设置页面配置 Agent 端点并启用连接，然后再使用 AI 对话功能。
+            {isInvalid
+              ? `请检查 Agent 端点配置：${configErrorDetail}`
+              : '请先在设置页面配置 Agent 端点并启用连接，然后再使用 AI 对话功能。'}
           </p>
         </div>
         <Link href="/settings">

@@ -26,18 +26,42 @@ interface HermesConfig {
   tenant_id: string;
 }
 
-async function getHermesConfig(): Promise<HermesConfig | null> {
+type HermesConfigResult =
+  | { ok: true; config: HermesConfig }
+  | { ok: false; error: "hermes_not_configured" | "hermes_config_invalid"; detail: string };
+
+async function getHermesConfig(): Promise<HermesConfigResult> {
   const [s] = await db.select().from(settingsTable).where(eq(settingsTable.id, "default"));
-  if (!s) return null;
+  if (!s) return { ok: false, error: "hermes_not_configured", detail: "未找到设置记录" };
+
   const hc = (s.hermesConfig as Record<string, unknown>) || {};
-  if (!hc.enabled || !hc.endpoint_url) return null;
+  if (!hc.enabled) return { ok: false, error: "hermes_not_configured", detail: "Hermes 未启用" };
+
+  const endpointUrl = ((hc.endpoint_url as string) ?? "").trim();
+  if (!endpointUrl) {
+    return { ok: false, error: "hermes_config_invalid", detail: "缺少 Agent 端点地址（endpoint_url）" };
+  }
+  try {
+    new URL(endpointUrl);
+  } catch {
+    return { ok: false, error: "hermes_config_invalid", detail: "Agent 端点地址格式无效，请检查 URL" };
+  }
+
+  const authToken = ((hc.auth_token as string) ?? "").trim();
+  if (!authToken) {
+    return { ok: false, error: "hermes_config_invalid", detail: "缺少鉴权 Token（auth_token）" };
+  }
+
   return {
-    enabled: (hc.enabled as boolean) ?? false,
-    endpoint_url: (hc.endpoint_url as string) ?? "",
-    auth_token: (hc.auth_token as string) ?? "",
-    timeout_ms: (hc.timeout_ms as number) ?? 30000,
-    model_name: (hc.model_name as string) || "tongtianxiao",
-    tenant_id: (hc.tenant_id as string) || "default",
+    ok: true,
+    config: {
+      enabled: true,
+      endpoint_url: endpointUrl,
+      auth_token: authToken,
+      timeout_ms: (hc.timeout_ms as number) ?? 30000,
+      model_name: (hc.model_name as string) || "tongtianxiao",
+      tenant_id: (hc.tenant_id as string) || "default",
+    },
   };
 }
 
@@ -220,10 +244,10 @@ router.get("/tongtianxiao/reports", async (_req: Request, res: ExpressResponse):
 // POST /tongtianxiao/conversations — create a new conversation
 router.post("/tongtianxiao/conversations", async (req: Request, res: ExpressResponse): Promise<void> => {
   try {
-    const hc = await getHermesConfig();
+    const hcResult = await getHermesConfig();
     const conversationId = uuidv4();
     const userId = "default_user";
-    const tenantId = hc?.tenant_id || "default";
+    const tenantId = (hcResult.ok ? hcResult.config.tenant_id : null) || "default";
     const hermesSessionKey = buildSessionKey(tenantId, userId, conversationId);
     const title = (req.body?.title as string) || "新对话";
     const reportId = (req.body?.reportId as string) || null;
@@ -409,11 +433,12 @@ router.post("/tongtianxiao/conversations/:id/stream", async (req: Request, res: 
     return;
   }
 
-  const hc = await getHermesConfig();
-  if (!hc) {
-    res.status(400).json({ error: "hermes_not_configured" });
+  const hcResult = await getHermesConfig();
+  if (!hcResult.ok) {
+    res.status(400).json({ error: hcResult.error, detail: hcResult.detail });
     return;
   }
+  const hc = hcResult.config;
 
   // Fetch conversation to get session key and report association
   const [conv] = await db
@@ -831,8 +856,9 @@ router.post("/tongtianxiao/conversations/:id/stop", async (req: Request, res: Ex
   const runId = activeRunIds.get(conversationId);
   if (runId) {
     try {
-      const hc = await getHermesConfig();
-      if (hc) {
+      const hcResult = await getHermesConfig();
+      if (hcResult.ok) {
+        const hc = hcResult.config;
         const cancelUrl = `${hc.endpoint_url.replace(/\/$/, "")}/v1/runs/${runId}/cancel`;
         const cancelHeaders: Record<string, string> = { "Content-Type": "application/json" };
         if (hc.auth_token) cancelHeaders["Authorization"] = `Bearer ${hc.auth_token}`;
@@ -862,8 +888,12 @@ router.post("/tongtianxiao/conversations/:id/stop", async (req: Request, res: Ex
 
 // GET /tongtianxiao/check — check if Hermes is configured and enabled
 router.get("/tongtianxiao/check", async (_req: Request, res: ExpressResponse): Promise<void> => {
-  const hc = await getHermesConfig();
-  res.json({ configured: !!hc, enabled: hc?.enabled ?? false });
+  const result = await getHermesConfig();
+  if (result.ok) {
+    res.json({ configured: true, enabled: true });
+  } else {
+    res.json({ configured: false, enabled: false, error: result.error, detail: result.detail });
+  }
 });
 
 export default router;

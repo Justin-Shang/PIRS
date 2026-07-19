@@ -1,88 +1,108 @@
-import axios from "axios";
 import { db } from "@workspace/db";
 import { settingsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { logger } from "./logger";
 
-interface LlmModelConfig {
-  id: string;
-  label: string;
-  provider: string;
+interface HermesConfig {
+  enabled: boolean;
+  endpoint_url: string;
+  auth_token: string;
+  timeout_ms: number;
   model_name: string;
-  api_key: string;
-  api_base_url?: string | null;
-  temperature: number;
-  max_tokens: number;
-  task_bindings: string[];
+  tenant_id: string;
 }
 
-async function getModelForTask(task: string): Promise<LlmModelConfig | null> {
-  const [settings] = await db.select().from(settingsTable).where(eq(settingsTable.id, "default"));
-  if (!settings) return null;
-
-  const models = (settings.llmModels as LlmModelConfig[]) || [];
-  // First try task-specific binding
-  const taskModel = models.find((m) => m.task_bindings.includes(task));
-  if (taskModel) return taskModel;
-  // Fall back to default binding
-  const defaultModel = models.find((m) => m.task_bindings.includes("default"));
-  if (defaultModel) return defaultModel;
-  // Use first model
-  return models[0] || null;
-}
-
-function getBaseUrl(model: LlmModelConfig): string {
-  if (model.api_base_url) return model.api_base_url;
-  // Auto-detect by provider
-  const providerMap: Record<string, string> = {
-    deepseek: "https://api.deepseek.com/v1",
-    openai: "https://api.openai.com/v1",
-    anthropic: "https://api.anthropic.com/v1",
-    "openai-compatible": "https://api.openai.com/v1",
+async function getHermesConfig(): Promise<HermesConfig | null> {
+  const [s] = await db.select().from(settingsTable).where(eq(settingsTable.id, "default"));
+  if (!s) return null;
+  const hc = (s.hermesConfig as Record<string, unknown>) || {};
+  if (!hc.enabled || !hc.endpoint_url) return null;
+  return {
+    enabled: true,
+    endpoint_url: (hc.endpoint_url as string).replace(/\/$/, ""),
+    auth_token: (hc.auth_token as string) ?? "",
+    timeout_ms: (hc.timeout_ms as number) ?? 60000,
+    model_name: (hc.model_name as string) || "hermes",
+    tenant_id: (hc.tenant_id as string) || "default",
   };
-  return providerMap[model.provider.toLowerCase()] || "https://api.deepseek.com/v1";
+}
+
+async function callHermes(hc: HermesConfig, systemPrompt: string, userMessage: string): Promise<string> {
+  const sessionKey = `pirs:llm:${hc.tenant_id}:default_user:utility`;
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "X-Hermes-Session-Key": sessionKey,
+  };
+  if (hc.auth_token) headers["Authorization"] = `Bearer ${hc.auth_token}`;
+
+  const body = JSON.stringify({
+    model: hc.model_name,
+    input: [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userMessage },
+    ],
+    stream: false,
+  });
+
+  const runsUrl = `${hc.endpoint_url}/v1/runs`;
+  const responsesUrl = `${hc.endpoint_url}/v1/responses`;
+
+  let resp: Response;
+  try {
+    const first = await fetch(runsUrl, {
+      method: "POST",
+      headers,
+      body,
+      signal: AbortSignal.timeout(hc.timeout_ms),
+    });
+    if (first.status === 404 || first.status === 405 || first.status === 501) {
+      resp = await fetch(responsesUrl, { method: "POST", headers, body, signal: AbortSignal.timeout(hc.timeout_ms) });
+    } else {
+      resp = first;
+    }
+  } catch {
+    resp = await fetch(responsesUrl, { method: "POST", headers, body, signal: AbortSignal.timeout(hc.timeout_ms) });
+  }
+
+  if (!resp.ok) {
+    const txt = await resp.text();
+    throw new Error(`Hermes ${resp.status}: ${txt}`);
+  }
+
+  const data = await resp.json() as Record<string, unknown>;
+
+  // Responses API format
+  if (data.output) {
+    const output = data.output as Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
+    for (const item of output) {
+      if (item.type === "message" && item.content) {
+        for (const c of item.content) {
+          if (c.type === "output_text" && c.text) return c.text;
+        }
+      }
+    }
+  }
+  // Runs API or chat-completions-style format
+  const choices = data.choices as Array<{ message?: { content?: string } }> | undefined;
+  if (choices?.[0]?.message?.content) return choices[0].message.content;
+
+  throw new Error("Unexpected Hermes response shape");
 }
 
 export async function callLlm(
   systemPrompt: string,
   userMessage: string,
-  task = "default"
+  _task = "default"
 ): Promise<string> {
-  const model = await getModelForTask(task);
-  if (!model) {
-    return "LLM 未配置。请在设置页面添加 LLM 模型配置。";
+  const hc = await getHermesConfig();
+  if (!hc) {
+    return "LLM 未配置。请在设置页面配置 Hermes。";
   }
 
-  const baseUrl = getBaseUrl(model);
-
   try {
-    const response = await axios.post(
-      `${baseUrl}/chat/completions`,
-      {
-        model: model.model_name,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userMessage },
-        ],
-        temperature: model.temperature,
-        max_tokens: model.max_tokens,
-      },
-      {
-        headers: {
-          Authorization: `Bearer ${model.api_key}`,
-          "Content-Type": "application/json",
-        },
-        timeout: 120000,
-      }
-    );
-
-    return response.data.choices[0]?.message?.content || "无法生成分析结果。";
+    return await callHermes(hc, systemPrompt, userMessage);
   } catch (err) {
-    logger.error({ err }, "LLM call failed");
-    if (axios.isAxiosError(err)) {
-      const msg = err.response?.data?.error?.message || err.message;
-      return `LLM 调用失败：${msg}`;
-    }
-    return "LLM 调用失败，请检查 API 配置。";
+    logger.error({ err }, "callLlm via Hermes failed");
+    return `LLM 调用失败：${err instanceof Error ? err.message : String(err)}`;
   }
 }

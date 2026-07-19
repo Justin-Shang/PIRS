@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { useLocation } from 'wouter';
 import { 
   useStartResearch, 
@@ -203,6 +203,13 @@ export default function Research() {
   );
 }
 
+interface SelectionBubble {
+  text: string;
+  /** viewport x/y — we'll use fixed positioning */
+  x: number;
+  y: number;
+}
+
 interface ReportViewerProps {
   report: ResearchReport;
   onResearchPrompt?: (prompt: string) => void;
@@ -210,6 +217,59 @@ interface ReportViewerProps {
 }
 
 function ReportViewer({ report, onResearchPrompt, onQuoteSection }: ReportViewerProps) {
+  const [selectionBubble, setSelectionBubble] = useState<SelectionBubble | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  // Detect text selection within the report container
+  const handleMouseUp = useCallback(() => {
+    if (!onQuoteSection) return;
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed) {
+      setSelectionBubble(null);
+      return;
+    }
+    const selectedText = sel.toString().trim();
+    if (!selectedText || selectedText.length < 2) {
+      setSelectionBubble(null);
+      return;
+    }
+    // Ensure the selection is within our container
+    if (containerRef.current) {
+      const range = sel.getRangeAt(0);
+      const ancestor = range.commonAncestorContainer;
+      if (!containerRef.current.contains(ancestor)) {
+        setSelectionBubble(null);
+        return;
+      }
+      // Position bubble above the end of the selection
+      const rect = range.getBoundingClientRect();
+      setSelectionBubble({
+        text: selectedText,
+        x: rect.left + rect.width / 2,
+        y: rect.top - 8,
+      });
+    }
+  }, [onQuoteSection]);
+
+  // Dismiss bubble when clicking outside or starting a new selection
+  useEffect(() => {
+    const handleMouseDown = (e: MouseEvent) => {
+      // If clicking the bubble itself, don't dismiss (the click handler will fire)
+      const bubbleEl = document.getElementById('selection-quote-bubble');
+      if (bubbleEl && bubbleEl.contains(e.target as Node)) return;
+      setSelectionBubble(null);
+    };
+    document.addEventListener('mousedown', handleMouseDown);
+    return () => document.removeEventListener('mousedown', handleMouseDown);
+  }, []);
+
+  const handleBubbleQuote = () => {
+    if (!selectionBubble || !onQuoteSection) return;
+    onQuoteSection(selectionBubble.text);
+    setSelectionBubble(null);
+    window.getSelection()?.removeAllRanges();
+  };
+
   if (report.status === 'queued' || report.status === 'running') {
     return (
       <div className="flex-1 flex flex-col items-center justify-center space-y-6 text-primary">
@@ -238,7 +298,32 @@ function ReportViewer({ report, onResearchPrompt, onQuoteSection }: ReportViewer
   }
 
   return (
-    <div className="flex-1 overflow-y-auto">
+    <div ref={containerRef} onMouseUp={handleMouseUp} className="flex-1 overflow-y-auto">
+      {/* Text-selection quote bubble */}
+      {selectionBubble && onQuoteSection && (
+        <div
+          id="selection-quote-bubble"
+          style={{
+            position: 'fixed',
+            left: selectionBubble.x,
+            top: selectionBubble.y,
+            transform: 'translate(-50%, -100%)',
+            zIndex: 50,
+          }}
+        >
+          <button
+            onMouseDown={(e) => e.preventDefault()} // prevent selection loss
+            onClick={handleBubbleQuote}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-card border border-primary/60 text-foreground text-[11px] font-mono shadow-lg hover:bg-primary/10 hover:border-primary transition-colors whitespace-nowrap"
+          >
+            <Quote className="w-3 h-3 text-primary flex-shrink-0" />
+            引用追问
+          </button>
+          {/* Small caret */}
+          <div className="absolute left-1/2 -translate-x-1/2 top-full w-0 h-0 border-l-4 border-r-4 border-t-4 border-l-transparent border-r-transparent border-t-primary/60" />
+        </div>
+      )}
+
       {/* Header */}
       <div className="p-6 border-b border-border bg-muted/20">
         <div className="flex items-center gap-4 mb-4">

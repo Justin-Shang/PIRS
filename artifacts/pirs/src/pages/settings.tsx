@@ -1060,6 +1060,7 @@ Content-Type: application/json
           {dataSource.type === 'baostock' && (
             <p className="text-xs text-muted-foreground bg-muted/40 border border-border px-3 py-2">
               BaoStock 为免费数据平台，无需配置 Token。服务端将通过 Python 调用 BaoStock API 拉取数据，支持历史财务与行情数据。
+              官网：<a href="http://baostock.com" target="_blank" rel="noreferrer" className="text-primary underline">baostock.com</a>
             </p>
           )}
 

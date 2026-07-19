@@ -35,11 +35,50 @@ const QUICK_PROMPTS = [
   { icon: Zap, label: '核心驱动', prompt: '近期业绩的核心驱动因素是什么？未来增长的关键看点在哪里？' },
 ];
 
+// Extract all unique section names cited with 「」brackets
+function extractCitedSections(text: string): string[] {
+  const matches = text.match(/「([^」]+)」/g);
+  if (!matches) return [];
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const m of matches) {
+    const name = m.slice(1, -1);
+    if (!seen.has(name)) {
+      seen.add(name);
+      unique.push(name);
+    }
+  }
+  return unique;
+}
+
 function renderMarkdown(text: string): React.ReactNode {
   const lines = text.split('\n');
   const result: React.ReactNode[] = [];
   let listItems: string[] = [];
   let key = 0;
+
+  const inlineFormat = (s: string): React.ReactNode => {
+    // Split on bold markers and 「section」citations
+    const parts = s.split(/(「[^」]+」|\*\*[^*]+\*\*)/g);
+    if (parts.length === 1) return s;
+    return parts.map((p, i) => {
+      if (p.startsWith('**') && p.endsWith('**')) {
+        return <strong key={i} className="font-bold text-foreground">{p.slice(2, -2)}</strong>;
+      }
+      if (p.startsWith('「') && p.endsWith('」')) {
+        const name = p.slice(1, -1);
+        return (
+          <span
+            key={i}
+            className="inline-flex items-center mx-0.5 px-1.5 py-0 text-[10px] font-mono font-medium bg-primary/10 text-primary border border-primary/30 rounded-sm leading-5 align-baseline"
+          >
+            {name}
+          </span>
+        );
+      }
+      return p;
+    });
+  };
 
   const flushList = () => {
     if (listItems.length > 0) {
@@ -52,17 +91,6 @@ function renderMarkdown(text: string): React.ReactNode {
       );
       listItems = [];
     }
-  };
-
-  const inlineFormat = (s: string): React.ReactNode => {
-    // Bold: **text**
-    const parts = s.split(/(\*\*[^*]+\*\*)/g);
-    if (parts.length === 1) return s;
-    return parts.map((p, i) =>
-      p.startsWith('**') && p.endsWith('**')
-        ? <strong key={i} className="font-bold text-foreground">{p.slice(2, -2)}</strong>
-        : p
-    );
   };
 
   for (const line of lines) {
@@ -493,6 +521,23 @@ export const AIChatPanel = forwardRef<AIChatPanelHandle, AIChatPanelProps>(funct
                       {msg.isStreaming && msg.content && (
                         <span className="inline-block w-0.5 h-3.5 bg-primary animate-pulse ml-0.5 align-middle" />
                       )}
+                      {!msg.isStreaming && msg.content && (() => {
+                        const sections = extractCitedSections(msg.content);
+                        if (sections.length === 0) return null;
+                        return (
+                          <div className="flex flex-wrap items-center gap-1 mt-2 pt-2 border-t border-border/50">
+                            <span className="text-[10px] font-mono text-muted-foreground/60 mr-0.5">参考章节</span>
+                            {sections.map((s) => (
+                              <span
+                                key={s}
+                                className="inline-flex items-center px-1.5 py-0 text-[10px] font-mono font-medium bg-primary/10 text-primary border border-primary/30 rounded-sm leading-5"
+                              >
+                                {s}
+                              </span>
+                            ))}
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
                 </div>

@@ -276,6 +276,25 @@ router.post("/tongtianxiao/conversations/:id/stream", async (req: Request, res: 
     return;
   }
 
+  // Always rebuild session key from current config's tenant_id so that
+  // config changes (e.g. tenant_id update) never silently break an existing
+  // conversation. Conversation continuity is maintained via previous_response_id,
+  // not the session key, so it's safe to refresh the key here.
+  const userId = "default_user";
+  const freshSessionKey = buildSessionKey(hc.tenant_id, userId, conversationId);
+  if (freshSessionKey !== conv.hermesSessionKey) {
+    logger.info(
+      { conversationId, oldKey: conv.hermesSessionKey, newKey: freshSessionKey },
+      "Hermes session key refreshed due to config change"
+    );
+    await db
+      .update(hermesConversationsTable)
+      .set({ hermesSessionKey: freshSessionKey })
+      .where(eq(hermesConversationsTable.id, conversationId));
+    // Use the fresh key for this request
+    conv.hermesSessionKey = freshSessionKey;
+  }
+
   // Persist user message
   await db.insert(hermesMessagesTable).values({
     conversationId,

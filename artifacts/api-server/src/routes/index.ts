@@ -11,6 +11,7 @@ import historyRouter from "./history";
 import profileRouter from "./profile";
 import settingsRouter from "./settings";
 import stocksRouter from "./stocks";
+import chatRouter from "./chat";
 
 const router: IRouter = Router();
 
@@ -26,5 +27,6 @@ router.use(historyRouter);
 router.use(profileRouter);
 router.use(settingsRouter);
 router.use(stocksRouter);
+router.use(chatRouter);
 
 export default router;

@@ -12,6 +12,7 @@ import profileRouter from "./profile";
 import settingsRouter from "./settings";
 import stocksRouter from "./stocks";
 import chatRouter from "./chat";
+import tongtianxiaoRouter from "./tongtianxiao";
 
 const router: IRouter = Router();
 
@@ -28,5 +29,6 @@ router.use(profileRouter);
 router.use(settingsRouter);
 router.use(stocksRouter);
 router.use(chatRouter);
+router.use(tongtianxiaoRouter);
 
 export default router;

@@ -11,6 +11,8 @@ type HermesConfig = {
   auth_token: string;
   timeout_ms: number;
   description: string;
+  model_name: string;
+  tenant_id: string;
 };
 
 type TestResult = { ok: boolean; latency_ms?: number; error?: string; status?: number } | null;
@@ -356,7 +358,7 @@ export default function SettingsPage() {
 
   // Hermes config
   const [hermes, setHermes] = useState<HermesConfig>({
-    enabled: false, endpoint_url: '', auth_token: '', timeout_ms: 30000, description: '',
+    enabled: false, endpoint_url: '', auth_token: '', timeout_ms: 30000, description: '', model_name: 'tongtianxiao', tenant_id: 'default',
   });
   const [hermesTokenEditing, setHermesTokenEditing] = useState(false);
   const [hermesShowToken, setHermesShowToken] = useState(false);
@@ -378,6 +380,8 @@ export default function SettingsPage() {
           auth_token:   hc.auth_token   ?? '',   // masked value from server
           timeout_ms:   hc.timeout_ms   ?? 30000,
           description:  hc.description  ?? '',
+          model_name:   (hc as any).model_name   ?? 'tongtianxiao',
+          tenant_id:    (hc as any).tenant_id    ?? 'default',
         });
       }
     }
@@ -633,6 +637,30 @@ export default function SettingsPage() {
               onChange={e => { setHermes(h => ({ ...h, timeout_ms: parseInt(e.target.value) || 30000 })); setHermesDirty(true); }}
               className="w-40 bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary text-right"
             />
+          </div>
+
+          {/* Model name */}
+          <div>
+            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">模型名称 (Model Name)</label>
+            <input
+              value={hermes.model_name}
+              onChange={e => { setHermes(h => ({ ...h, model_name: e.target.value })); setHermesDirty(true); }}
+              className="w-full bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary"
+              placeholder="tongtianxiao"
+            />
+            <p className="text-[10px] text-muted-foreground mt-1">Hermes 推理请求使用的模型标识符</p>
+          </div>
+
+          {/* Tenant ID */}
+          <div>
+            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">租户 ID (Tenant ID)</label>
+            <input
+              value={hermes.tenant_id}
+              onChange={e => { setHermes(h => ({ ...h, tenant_id: e.target.value })); setHermesDirty(true); }}
+              className="w-full bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary"
+              placeholder="default"
+            />
+            <p className="text-[10px] text-muted-foreground mt-1">用于拼装会话 Key：tongtianxiao:web:{'{tenant_id}'}:user:session</p>
           </div>
 
           {/* Description */}

@@ -13,6 +13,7 @@ import Research from '@/pages/research';
 import Frameworks from '@/pages/frameworks';
 import Settings from '@/pages/settings';
 import ActivityLog from '@/pages/activity';
+import TongtianxiaoPage from '@/pages/tongtianxiao';
 import LoginPage, { getStoredApiKey, initAuthTokenGetter } from '@/pages/login';
 
 // Bootstrap auth token getter on load so every generated API hook attaches the key
@@ -72,6 +73,7 @@ function Router() {
         <Route path="/frameworks" component={Frameworks} />
         <Route path="/settings" component={Settings} />
         <Route path="/activity" component={ActivityLog} />
+        <Route path="/tongtianxiao" component={TongtianxiaoPage} />
         <Route component={NotFound} />
       </Switch>
     </Shell>

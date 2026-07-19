@@ -33,6 +33,8 @@ async function formatSettings(s: typeof settingsTable.$inferSelect) {
                       : "",
       timeout_ms:   (hc.timeout_ms   as number)   ?? 30000,
       description:  (hc.description  as string)   ?? "",
+      model_name:   (hc.model_name   as string)   ?? "tongtianxiao",
+      tenant_id:    (hc.tenant_id    as string)   ?? "default",
     },
     tushare_token: s.tushareToken ? maskKey(s.tushareToken) : null,
     cron_watchlist_refresh: s.cronWatchlistRefresh,

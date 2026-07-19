@@ -7,3 +7,4 @@ export * from "./alerts";
 export * from "./history";
 export * from "./profile";
 export * from "./chat";
+export * from "./hermes";

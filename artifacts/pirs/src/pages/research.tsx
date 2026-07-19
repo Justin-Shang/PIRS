@@ -230,13 +230,13 @@ function ReportViewer({ report, onResearchPrompt, onQuoteSection, onDirectSend }
   const [selectionBubble, setSelectionBubble] = useState<SelectionBubble | null>(null);
   const [bubbleExpanded, setBubbleExpanded] = useState(false);
   const [bubbleInput, setBubbleInput] = useState('');
-  const bubbleInputRef = useRef<HTMLInputElement>(null);
+  const bubbleInputRef = useRef<HTMLTextAreaElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Section-level quote bubble state
   const [sectionBubble, setSectionBubble] = useState<{ text: string; right: number; top: number } | null>(null);
   const [sectionBubbleInput, setSectionBubbleInput] = useState('');
-  const sectionBubbleInputRef = useRef<HTMLInputElement>(null);
+  const sectionBubbleInputRef = useRef<HTMLTextAreaElement>(null);
 
   // Detect text selection within the report container
   const handleMouseUp = useCallback(() => {
@@ -353,7 +353,7 @@ function ReportViewer({ report, onResearchPrompt, onQuoteSection, onDirectSend }
     window.getSelection()?.removeAllRanges();
   };
 
-  const handleBubbleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+  const handleBubbleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       if (bubbleInput.trim()) {
@@ -386,7 +386,7 @@ function ReportViewer({ report, onResearchPrompt, onQuoteSection, onDirectSend }
   };
 
   // Keyboard handler for section bubble
-  const handleSectionBubbleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+  const handleSectionBubbleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       if (sectionBubbleInput.trim()) handleSectionBubbleSend();
@@ -395,6 +395,14 @@ function ReportViewer({ report, onResearchPrompt, onQuoteSection, onDirectSend }
       setSectionBubble(null);
       setSectionBubbleInput('');
     }
+  };
+
+  // Auto-resize textarea to fit content (1–4 rows)
+  const autoResize = (el: HTMLTextAreaElement) => {
+    el.style.height = 'auto';
+    const lineHeight = 16; // ~text-[11px] line-height
+    const maxHeight = lineHeight * 4 + 8; // 4 rows + padding
+    el.style.height = Math.min(el.scrollHeight, maxHeight) + 'px';
   };
 
   if (report.status === 'queued' || report.status === 'running') {
@@ -445,15 +453,15 @@ function ReportViewer({ report, onResearchPrompt, onQuoteSection, onDirectSend }
                 : sectionBubble.text}
             </div>
             {/* Input row */}
-            <div className="flex items-center gap-1.5">
-              <input
+            <div className="flex items-start gap-1.5">
+              <textarea
                 ref={sectionBubbleInputRef}
-                type="text"
+                rows={1}
                 value={sectionBubbleInput}
-                onChange={(e) => setSectionBubbleInput(e.target.value)}
+                onChange={(e) => { setSectionBubbleInput(e.target.value); autoResize(e.target); }}
                 onKeyDown={handleSectionBubbleKeyDown}
                 placeholder="输入你的问题…"
-                className="flex-1 bg-background border border-border px-2 py-1 text-[11px] font-mono text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-primary transition-colors"
+                className="flex-1 bg-background border border-border px-2 py-1 text-[11px] font-mono text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-primary transition-colors resize-none overflow-hidden"
               />
               <button
                 onMouseDown={(e) => e.preventDefault()}
@@ -502,15 +510,15 @@ function ReportViewer({ report, onResearchPrompt, onQuoteSection, onDirectSend }
                   : selectionBubble.text}
               </div>
               {/* Input row */}
-              <div className="flex items-center gap-1.5">
-                <input
+              <div className="flex items-start gap-1.5">
+                <textarea
                   ref={bubbleInputRef}
-                  type="text"
+                  rows={1}
                   value={bubbleInput}
-                  onChange={(e) => setBubbleInput(e.target.value)}
+                  onChange={(e) => { setBubbleInput(e.target.value); autoResize(e.target); }}
                   onKeyDown={handleBubbleKeyDown}
                   placeholder="输入你的问题…"
-                  className="flex-1 bg-background border border-border px-2 py-1 text-[11px] font-mono text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-primary transition-colors"
+                  className="flex-1 bg-background border border-border px-2 py-1 text-[11px] font-mono text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-primary transition-colors resize-none overflow-hidden"
                 />
                 <button
                   onMouseDown={(e) => e.preventDefault()}

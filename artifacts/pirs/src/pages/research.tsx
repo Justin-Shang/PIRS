@@ -233,6 +233,11 @@ function ReportViewer({ report, onResearchPrompt, onQuoteSection, onDirectSend }
   const bubbleInputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
+  // Section-level quote bubble state
+  const [sectionBubble, setSectionBubble] = useState<{ text: string; right: number; top: number } | null>(null);
+  const [sectionBubbleInput, setSectionBubbleInput] = useState('');
+  const sectionBubbleInputRef = useRef<HTMLInputElement>(null);
+
   // Detect text selection within the report container
   const handleMouseUp = useCallback(() => {
     if (!onQuoteSection) return;
@@ -279,10 +284,17 @@ function ReportViewer({ report, onResearchPrompt, onQuoteSection, onDirectSend }
     }
   }, [bubbleExpanded]);
 
+  // Focus the section bubble input when it appears
+  useEffect(() => {
+    if (sectionBubble) {
+      setTimeout(() => sectionBubbleInputRef.current?.focus(), 30);
+    }
+  }, [sectionBubble]);
+
   // Dismiss bubble when clicking outside or starting a new selection
   useEffect(() => {
     const handleMouseDown = (e: MouseEvent) => {
-      // If clicking the bubble itself, don't dismiss (the click handler will fire)
+      // If clicking the selection bubble itself, don't dismiss
       const bubbleEl = document.getElementById('selection-quote-bubble');
       if (bubbleEl && bubbleEl.contains(e.target as Node)) return;
       // If bubble was expanded (user had started typing), fall back to fill-input behavior
@@ -292,10 +304,22 @@ function ReportViewer({ report, onResearchPrompt, onQuoteSection, onDirectSend }
       setSelectionBubble(null);
       setBubbleExpanded(false);
       setBubbleInput('');
+
+      // Dismiss section bubble if clicking outside it
+      const sectionBubbleEl = document.getElementById('section-quote-bubble');
+      if (sectionBubbleEl && sectionBubbleEl.contains(e.target as Node)) return;
+      if (sectionBubble && onQuoteSection && sectionBubbleInput.trim() === '') {
+        // No input typed yet — just dismiss silently
+      } else if (sectionBubble && onQuoteSection && sectionBubbleInput.trim()) {
+        // Had typed something — fall back to fill-input
+        onQuoteSection(sectionBubble.text);
+      }
+      setSectionBubble(null);
+      setSectionBubbleInput('');
     };
     document.addEventListener('mousedown', handleMouseDown);
     return () => document.removeEventListener('mousedown', handleMouseDown);
-  }, [bubbleExpanded, selectionBubble, onQuoteSection]);
+  }, [bubbleExpanded, selectionBubble, onQuoteSection, sectionBubble, sectionBubbleInput]);
 
   // Expand the bubble to show the inline input form
   const handleBubbleExpand = () => {
@@ -340,6 +364,39 @@ function ReportViewer({ report, onResearchPrompt, onQuoteSection, onDirectSend }
     }
   };
 
+  // Open section bubble anchored to the clicked button
+  const handleSectionQuoteClick = (e: React.MouseEvent<HTMLButtonElement>, text: string) => {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    setSectionBubbleInput('');
+    setSectionBubble({ text, right: window.innerWidth - rect.right, top: rect.bottom + 4 });
+  };
+
+  // Send from section bubble
+  const handleSectionBubbleSend = () => {
+    if (!sectionBubble || !sectionBubbleInput.trim()) return;
+    const formatted = `关于以下内容：\n\n> ${sectionBubble.text.trim()}\n\n${sectionBubbleInput.trim()}`;
+    if (onDirectSend) {
+      onDirectSend(formatted);
+    } else if (onQuoteSection) {
+      onQuoteSection(sectionBubble.text);
+    }
+    setSectionBubble(null);
+    setSectionBubbleInput('');
+  };
+
+  // Keyboard handler for section bubble
+  const handleSectionBubbleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      if (sectionBubbleInput.trim()) handleSectionBubbleSend();
+    } else if (e.key === 'Escape') {
+      if (onQuoteSection && sectionBubble) onQuoteSection(sectionBubble.text);
+      setSectionBubble(null);
+      setSectionBubbleInput('');
+    }
+  };
+
   if (report.status === 'queued' || report.status === 'running') {
     return (
       <div className="flex-1 flex flex-col items-center justify-center space-y-6 text-primary">
@@ -369,6 +426,50 @@ function ReportViewer({ report, onResearchPrompt, onQuoteSection, onDirectSend }
 
   return (
     <div ref={containerRef} onMouseUp={handleMouseUp} className="flex-1 overflow-y-auto">
+      {/* Section-level quote bubble (anchored to button) */}
+      {sectionBubble && (
+        <div
+          id="section-quote-bubble"
+          style={{
+            position: 'fixed',
+            right: sectionBubble.right,
+            top: sectionBubble.top,
+            zIndex: 50,
+          }}
+        >
+          <div className="flex flex-col gap-1.5 bg-card border border-primary/60 shadow-lg p-2 min-w-[260px]">
+            {/* Quoted text preview */}
+            <div className="text-[10px] font-mono text-muted-foreground border-l-2 border-primary/40 pl-1.5 line-clamp-2 leading-relaxed">
+              {sectionBubble.text.length > 80
+                ? sectionBubble.text.slice(0, 80) + '…'
+                : sectionBubble.text}
+            </div>
+            {/* Input row */}
+            <div className="flex items-center gap-1.5">
+              <input
+                ref={sectionBubbleInputRef}
+                type="text"
+                value={sectionBubbleInput}
+                onChange={(e) => setSectionBubbleInput(e.target.value)}
+                onKeyDown={handleSectionBubbleKeyDown}
+                placeholder="输入你的问题…"
+                className="flex-1 bg-background border border-border px-2 py-1 text-[11px] font-mono text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-primary transition-colors"
+              />
+              <button
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={handleSectionBubbleSend}
+                disabled={!sectionBubbleInput.trim()}
+                className="flex items-center justify-center w-6 h-6 bg-primary text-primary-foreground disabled:opacity-40 hover:bg-primary/90 transition-colors flex-shrink-0"
+                title="发送 (Enter)"
+              >
+                <Send className="w-3 h-3" />
+              </button>
+            </div>
+            <p className="text-[9px] font-mono text-muted-foreground/50">Esc 或点击外部 → 填入输入框</p>
+          </div>
+        </div>
+      )}
+
       {/* Text-selection quote bubble */}
       {selectionBubble && onQuoteSection && (
         <div
@@ -522,7 +623,7 @@ function ReportViewer({ report, onResearchPrompt, onQuoteSection, onDirectSend }
               <h3 className="font-mono font-bold text-sm uppercase">MD&A Analysis</h3>
               {onQuoteSection && (
                 <button
-                  onClick={() => onQuoteSection(report.mda_analysis!)}
+                  onClick={(e) => handleSectionQuoteClick(e, report.mda_analysis!)}
                   className="opacity-0 group-hover/section:opacity-100 flex items-center gap-1.5 px-2 py-1 border border-border bg-background hover:border-primary/50 hover:bg-primary/5 transition-all text-[10px] font-mono text-muted-foreground hover:text-foreground"
                   title="引用这段内容追问 AI"
                 >
@@ -543,7 +644,7 @@ function ReportViewer({ report, onResearchPrompt, onQuoteSection, onDirectSend }
               <h3 className="font-mono font-bold text-sm uppercase">Industry Dynamics</h3>
               {onQuoteSection && (
                 <button
-                  onClick={() => onQuoteSection(report.industry_analysis!)}
+                  onClick={(e) => handleSectionQuoteClick(e, report.industry_analysis!)}
                   className="opacity-0 group-hover/section:opacity-100 flex items-center gap-1.5 px-2 py-1 border border-border bg-background hover:border-primary/50 hover:bg-primary/5 transition-all text-[10px] font-mono text-muted-foreground hover:text-foreground"
                   title="引用这段内容追问 AI"
                 >
@@ -564,7 +665,7 @@ function ReportViewer({ report, onResearchPrompt, onQuoteSection, onDirectSend }
               <h3 className="font-mono font-bold text-sm uppercase">Competitive Landscape</h3>
               {onQuoteSection && (
                 <button
-                  onClick={() => onQuoteSection(report.competition_analysis!)}
+                  onClick={(e) => handleSectionQuoteClick(e, report.competition_analysis!)}
                   className="opacity-0 group-hover/section:opacity-100 flex items-center gap-1.5 px-2 py-1 border border-border bg-background hover:border-primary/50 hover:bg-primary/5 transition-all text-[10px] font-mono text-muted-foreground hover:text-foreground"
                   title="引用这段内容追问 AI"
                 >

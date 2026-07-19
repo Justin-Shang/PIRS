@@ -433,7 +433,15 @@ router.post("/tongtianxiao/conversations/:id/stream", async (req: Request, res: 
   };
 
   const abortController = new AbortController();
+  // Combine user-abort with a hard timeout so slow/unresponsive Hermes never hangs forever
+  const timeoutSignal = AbortSignal.timeout(hc.timeout_ms);
+  const fetchSignal = AbortSignal.any([abortController.signal, timeoutSignal]);
   activeStreams.set(conversationId, abortController);
+
+  // Keep-alive heartbeat — prevents proxy/browser from closing a slow stream
+  const heartbeat = setInterval(() => {
+    try { res.write(": keep-alive\n\n"); } catch { /* ignore */ }
+  }, 15_000);
 
   // Fetch message history for context
   const history = await db
@@ -507,7 +515,7 @@ router.post("/tongtianxiao/conversations/:id/stream", async (req: Request, res: 
         method: "POST",
         headers: buildHermesHeaders(hc, conv.hermesSessionKey),
         body: JSON.stringify(requestBody),
-        signal: abortController.signal,
+        signal: fetchSignal,
       });
 
       if (firstAttempt.status === 404 || firstAttempt.status === 405 || firstAttempt.status === 501) {
@@ -516,7 +524,7 @@ router.post("/tongtianxiao/conversations/:id/stream", async (req: Request, res: 
           method: "POST",
           headers: buildHermesHeaders(hc, conv.hermesSessionKey),
           body: JSON.stringify(requestBody),
-          signal: abortController.signal,
+          signal: fetchSignal,
         });
         useRunsApi = false;
       } else {
@@ -529,7 +537,7 @@ router.post("/tongtianxiao/conversations/:id/stream", async (req: Request, res: 
         method: "POST",
         headers: buildHermesHeaders(hc, conv.hermesSessionKey),
         body: JSON.stringify(requestBody),
-        signal: abortController.signal,
+        signal: fetchSignal,
       });
       useRunsApi = false;
     }
@@ -537,6 +545,7 @@ router.post("/tongtianxiao/conversations/:id/stream", async (req: Request, res: 
     if (!upstream.ok) {
       const errText = await upstream.text();
       sendEvent({ type: "error", message: `Hermes 返回错误 ${upstream.status}: ${errText}` });
+      clearInterval(heartbeat);
       res.end();
       activeStreams.delete(conversationId);
       return;
@@ -547,6 +556,7 @@ router.post("/tongtianxiao/conversations/:id/stream", async (req: Request, res: 
     const reader = upstream.body?.getReader();
     if (!reader) {
       sendEvent({ type: "error", message: "No response body from Hermes" });
+      clearInterval(heartbeat);
       res.end();
       activeStreams.delete(conversationId);
       return;
@@ -758,6 +768,7 @@ router.post("/tongtianxiao/conversations/:id/stream", async (req: Request, res: 
     }
     res.end();
   } finally {
+    clearInterval(heartbeat);
     activeStreams.delete(conversationId);
     activeRunIds.delete(conversationId);
   }

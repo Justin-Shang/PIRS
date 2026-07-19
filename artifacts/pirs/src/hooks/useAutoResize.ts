@@ -20,6 +20,12 @@ export function useAutoResize(
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    if (value === '') {
+      // Reset to single-row height so a remounted bubble never inherits a stale height.
+      el.style.height = '';
+      el.style.overflowY = 'hidden';
+      return;
+    }
     el.style.height = 'auto';
     const capped = Math.min(el.scrollHeight, maxHeight);
     el.style.height = `${capped}px`;

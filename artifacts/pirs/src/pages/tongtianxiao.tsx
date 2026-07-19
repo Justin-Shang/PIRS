@@ -546,7 +546,7 @@ export default function TongtianxiaoPage() {
       apiFetch(`/tongtianxiao/conversations/${activeId}`).then(r => r.json()),
     ])
       .then(([msgs, conv]) => {
-        setMessages(Array.isArray(msgs) ? msgs : []);
+        setMessages(Array.isArray(msgs) ? msgs.filter((m: Message) => m.role !== 'system') : []);
         setActiveConv(conv as Conversation);
       })
       .catch(() => {

@@ -24,6 +24,7 @@ interface HermesConfig {
   auth_token: string;
   timeout_ms: number;
   model_name: string;
+  tenant_id: string;
 }
 
 async function getHermesConfig(): Promise<HermesConfig | null> {
@@ -37,13 +38,19 @@ async function getHermesConfig(): Promise<HermesConfig | null> {
     auth_token: (hc.auth_token as string) ?? "",
     timeout_ms: (hc.timeout_ms as number) ?? 30000,
     model_name: (hc.model_name as string) || "hermes",
+    tenant_id: (hc.tenant_id as string) || "default",
   };
 }
 
-function buildHermesHeaders(hc: HermesConfig): Record<string, string> {
+function buildSessionKey(tenantId: string, sessionId: string): string {
+  return `pirs:chat:${tenantId}:default_user:${sessionId}`;
+}
+
+function buildHermesHeaders(hc: HermesConfig, sessionKey: string): Record<string, string> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "text/event-stream",
+    "X-Hermes-Session-Key": sessionKey,
     "Idempotency-Key": uuidv4(),
   };
   if (hc.auth_token) headers["Authorization"] = `Bearer ${hc.auth_token}`;
@@ -142,6 +149,7 @@ router.post("/chat", async (req, res): Promise<void> => {
       ...messages,
     ];
 
+    const sessionKey = buildSessionKey(hc.tenant_id, stock_code || "general");
     const baseUrl = hc.endpoint_url.replace(/\/$/, "");
     // Try Runs API first, fall back to Responses API
     const runsUrl = `${baseUrl}/v1/runs`;
@@ -150,14 +158,14 @@ router.post("/chat", async (req, res): Promise<void> => {
 
     let upstream: globalThis.Response;
     try {
-      const first = await fetch(runsUrl, { method: "POST", headers: buildHermesHeaders(hc), body, signal: fetchSignal });
+      const first = await fetch(runsUrl, { method: "POST", headers: buildHermesHeaders(hc, sessionKey), body, signal: fetchSignal });
       if (first.status === 404 || first.status === 405 || first.status === 501) {
-        upstream = await fetch(responsesUrl, { method: "POST", headers: buildHermesHeaders(hc), body, signal: fetchSignal });
+        upstream = await fetch(responsesUrl, { method: "POST", headers: buildHermesHeaders(hc, sessionKey), body, signal: fetchSignal });
       } else {
         upstream = first;
       }
     } catch {
-      upstream = await fetch(responsesUrl, { method: "POST", headers: buildHermesHeaders(hc), body, signal: fetchSignal });
+      upstream = await fetch(responsesUrl, { method: "POST", headers: buildHermesHeaders(hc, sessionKey), body, signal: fetchSignal });
     }
 
     if (!upstream.ok) {

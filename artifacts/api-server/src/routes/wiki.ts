@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
 import { settingsTable, researchReportsTable, wikiPushHistoryTable } from "@workspace/db";
-import { eq, desc, and, gte } from "drizzle-orm";
+import { eq, desc, and, gte, like, sql } from "drizzle-orm";
 import { apiKeyAuth } from "../middlewares/apiKeyAuth";
 import { logger } from "../lib/logger";
 
@@ -177,20 +177,48 @@ router.post("/wiki/push-ui", async (req, res): Promise<void> => {
 
 /**
  * GET /api/wiki/push-history
- * Returns the most recent push records across all reports (most recent first).
- * Query param: limit (default 20, max 100)
+ * Returns push records across all reports (most recent first).
+ * Query params:
+ *   limit  - max rows to return (default 20, max 100)
+ *   offset - number of rows to skip for pagination (default 0)
+ *   q      - case-insensitive substring filter on report_title
+ *   status - filter by status: "success" | "error"
  */
 router.get("/wiki/push-history", async (req, res): Promise<void> => {
   const limit = Math.min(parseInt((req.query.limit as string) || "20", 10) || 20, 100);
+  const offset = Math.max(parseInt((req.query.offset as string) || "0", 10) || 0, 0);
+  const q = (req.query.q as string | undefined)?.trim() || "";
+  const statusFilter = req.query.status as string | undefined;
+
   try {
+    // Build where conditions
+    const conditions = [];
+    if (q) {
+      conditions.push(like(wikiPushHistoryTable.reportTitle, `%${q}%`));
+    }
+    if (statusFilter === "success" || statusFilter === "error") {
+      conditions.push(eq(wikiPushHistoryTable.status, statusFilter));
+    }
+
+    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+    // Fetch records with filters
     const records = await db
       .select()
       .from(wikiPushHistoryTable)
+      .where(whereClause)
       .orderBy(desc(wikiPushHistoryTable.pushedAt))
-      .limit(limit);
+      .limit(limit)
+      .offset(offset);
 
-    res.json(
-      records.map((r) => ({
+    // Get total count for pagination metadata
+    const [{ total }] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(wikiPushHistoryTable)
+      .where(whereClause);
+
+    res.json({
+      records: records.map((r) => ({
         id: r.id,
         report_id: r.reportId,
         report_title: r.reportTitle,
@@ -199,7 +227,10 @@ router.get("/wiki/push-history", async (req, res): Promise<void> => {
         status: r.status,
         error_message: r.errorMessage || null,
       })),
-    );
+      total,
+      offset,
+      limit,
+    });
   } catch (err) {
     logger.error({ err }, "Failed to fetch global wiki push history");
     res.status(500).json({ error: "Failed to fetch push history" });

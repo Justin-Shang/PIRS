@@ -404,15 +404,44 @@ export default function SettingsPage() {
   const [wikiTesting, setWikiTesting] = useState(false);
   const [wikiPushHistory, setWikiPushHistory] = useState<WikiPushRecord[]>([]);
   const [wikiHistoryLoading, setWikiHistoryLoading] = useState(false);
+  const [wikiHistoryTotal, setWikiHistoryTotal] = useState(0);
+  const [wikiHistoryOffset, setWikiHistoryOffset] = useState(0);
+  const [wikiSearchQuery, setWikiSearchQuery] = useState('');
+  const [wikiStatusFilter, setWikiStatusFilter] = useState<'all' | 'success' | 'error'>('all');
+  const WIKI_PAGE_SIZE = 20;
+
+  const fetchWikiHistory = (opts: { offset?: number; q?: string; status?: 'all' | 'success' | 'error'; append?: boolean } = {}) => {
+    const offset = opts.offset ?? 0;
+    const q = opts.q ?? wikiSearchQuery;
+    const status = opts.status ?? wikiStatusFilter;
+    const append = opts.append ?? false;
+
+    const params = new URLSearchParams({ limit: String(WIKI_PAGE_SIZE), offset: String(offset) });
+    if (q) params.set('q', q);
+    if (status !== 'all') params.set('status', status);
+
+    setWikiHistoryLoading(true);
+    fetch(`/api/wiki/push-history?${params}`)
+      .then(r => r.json())
+      .then(data => {
+        if (data && Array.isArray(data.records)) {
+          setWikiPushHistory(prev => append ? [...prev, ...data.records] : data.records);
+          setWikiHistoryTotal(data.total ?? 0);
+          setWikiHistoryOffset(offset);
+        } else {
+          setWikiPushHistory([]);
+          setWikiHistoryTotal(0);
+          setWikiHistoryOffset(0);
+        }
+      })
+      .catch(() => { setWikiPushHistory([]); setWikiHistoryTotal(0); })
+      .finally(() => setWikiHistoryLoading(false));
+  };
 
   // Fetch global wiki push history on mount
   useEffect(() => {
-    setWikiHistoryLoading(true);
-    fetch('/api/wiki/push-history?limit=20')
-      .then(r => r.json())
-      .then(data => Array.isArray(data) ? setWikiPushHistory(data) : setWikiPushHistory([]))
-      .catch(() => setWikiPushHistory([]))
-      .finally(() => setWikiHistoryLoading(false));
+    fetchWikiHistory({ offset: 0 });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -916,14 +945,7 @@ Content-Type: application/json
             <History className="w-4 h-4 text-primary" /> Wiki 推送历史
           </h2>
           <button
-            onClick={() => {
-              setWikiHistoryLoading(true);
-              fetch('/api/wiki/push-history?limit=20')
-                .then(r => r.json())
-                .then(data => Array.isArray(data) ? setWikiPushHistory(data) : setWikiPushHistory([]))
-                .catch(() => setWikiPushHistory([]))
-                .finally(() => setWikiHistoryLoading(false));
-            }}
+            onClick={() => fetchWikiHistory({ offset: 0 })}
             disabled={wikiHistoryLoading}
             className="flex items-center gap-1.5 px-2.5 py-1 border border-border text-muted-foreground hover:border-primary hover:text-primary font-mono text-[10px] uppercase transition-colors disabled:opacity-50"
           >
@@ -932,47 +954,109 @@ Content-Type: application/json
           </button>
         </div>
 
-        {wikiHistoryLoading ? (
+        {/* Search & filter controls */}
+        <div className="flex flex-wrap gap-2 items-center">
+          <div className="relative flex-1 min-w-[180px] max-w-xs">
+            <input
+              value={wikiSearchQuery}
+              onChange={e => {
+                const q = e.target.value;
+                setWikiSearchQuery(q);
+                fetchWikiHistory({ offset: 0, q });
+              }}
+              placeholder="按报告名称搜索…"
+              className="w-full bg-background border border-border px-3 py-1.5 font-mono text-xs focus:outline-none focus:border-primary pr-7"
+            />
+            {wikiSearchQuery && (
+              <button
+                onClick={() => { setWikiSearchQuery(''); fetchWikiHistory({ offset: 0, q: '' }); }}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+          <div className="flex gap-1 font-mono text-[10px]">
+            {(['all', 'success', 'error'] as const).map(s => (
+              <button
+                key={s}
+                onClick={() => { setWikiStatusFilter(s); fetchWikiHistory({ offset: 0, status: s }); }}
+                className={`px-2.5 py-1.5 border transition-colors uppercase ${
+                  wikiStatusFilter === s
+                    ? s === 'success' ? 'border-green-500 text-green-500 bg-green-500/5'
+                      : s === 'error' ? 'border-destructive text-destructive bg-destructive/5'
+                      : 'border-primary text-primary bg-primary/5'
+                    : 'border-border text-muted-foreground hover:border-border/80'
+                }`}
+              >
+                {s === 'all' ? '全部' : s === 'success' ? '成功' : '失败'}
+              </button>
+            ))}
+          </div>
+          {wikiHistoryTotal > 0 && (
+            <span className="font-mono text-[10px] text-muted-foreground ml-auto shrink-0">
+              共 {wikiHistoryTotal} 条
+            </span>
+          )}
+        </div>
+
+        {wikiHistoryLoading && wikiPushHistory.length === 0 ? (
           <div className="py-8 text-center font-mono text-xs text-muted-foreground animate-pulse">LOADING...</div>
         ) : wikiPushHistory.length === 0 ? (
           <div className="border border-dashed border-border py-8 text-center font-mono text-sm text-muted-foreground">
-            暂无推送记录
+            {wikiSearchQuery || wikiStatusFilter !== 'all' ? '没有符合条件的记录' : '暂无推送记录'}
           </div>
         ) : (
-          <div className="space-y-0 border border-border overflow-hidden">
-            {wikiPushHistory.map((record, idx) => (
-              <div
-                key={record.id}
-                className={`flex items-start gap-3 px-4 py-3 ${idx < wikiPushHistory.length - 1 ? 'border-b border-border/50' : ''}`}
-              >
-                {record.status === 'success'
-                  ? <CheckCircle2 className="w-4 h-4 text-green-500 flex-shrink-0 mt-0.5" />
-                  : <XCircle className="w-4 h-4 text-destructive flex-shrink-0 mt-0.5" />}
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-4 flex-wrap">
-                    <span className="font-mono text-sm text-foreground truncate" title={record.report_title}>
-                      {record.report_title}
-                    </span>
-                    <div className="flex items-center gap-3 shrink-0">
-                      <span className={`text-[10px] font-mono px-1.5 py-0.5 border ${record.pushed_by === 'hermes' ? 'border-primary/40 text-primary bg-primary/5' : 'border-border text-muted-foreground'}`}>
-                        {record.pushed_by === 'hermes' ? 'Hermes' : '手动'}
+          <>
+            <div className="space-y-0 border border-border overflow-hidden">
+              {wikiPushHistory.map((record, idx) => (
+                <div
+                  key={record.id}
+                  className={`flex items-start gap-3 px-4 py-3 ${idx < wikiPushHistory.length - 1 ? 'border-b border-border/50' : ''}`}
+                >
+                  {record.status === 'success'
+                    ? <CheckCircle2 className="w-4 h-4 text-green-500 flex-shrink-0 mt-0.5" />
+                    : <XCircle className="w-4 h-4 text-destructive flex-shrink-0 mt-0.5" />}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-4 flex-wrap">
+                      <span className="font-mono text-sm text-foreground truncate" title={record.report_title}>
+                        {record.report_title}
                       </span>
-                      <span className="font-mono text-[11px] text-muted-foreground">
-                        {new Date(record.pushed_at).toLocaleString('zh-CN')}
-                      </span>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span className={`text-[10px] font-mono px-1.5 py-0.5 border ${record.pushed_by === 'hermes' ? 'border-primary/40 text-primary bg-primary/5' : 'border-border text-muted-foreground'}`}>
+                          {record.pushed_by === 'hermes' ? 'Hermes' : '手动'}
+                        </span>
+                        <span className="font-mono text-[11px] text-muted-foreground">
+                          {new Date(record.pushed_at).toLocaleString('zh-CN')}
+                        </span>
+                      </div>
                     </div>
+                    {record.error_message && (
+                      <div className="text-[11px] text-destructive mt-1 font-mono">
+                        {record.error_message}
+                      </div>
+                    )}
                   </div>
-                  {record.error_message && (
-                    <div className="text-[11px] text-destructive mt-1 font-mono">
-                      {record.error_message}
-                    </div>
-                  )}
                 </div>
+              ))}
+            </div>
+
+            {/* Load more */}
+            {wikiPushHistory.length < wikiHistoryTotal && (
+              <div className="flex justify-center pt-1">
+                <button
+                  onClick={() => fetchWikiHistory({ offset: wikiHistoryOffset + WIKI_PAGE_SIZE, append: true })}
+                  disabled={wikiHistoryLoading}
+                  className="flex items-center gap-1.5 px-4 py-2 border border-border text-muted-foreground hover:border-primary hover:text-primary font-mono text-xs uppercase transition-colors disabled:opacity-50"
+                >
+                  {wikiHistoryLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
+                  加载更多（还有 {wikiHistoryTotal - wikiPushHistory.length} 条）
+                </button>
               </div>
-            ))}
-          </div>
+            )}
+          </>
         )}
-        <p className="text-xs text-muted-foreground">显示最近 20 条跨报告推送记录，包含手动推送和 Hermes 自动推送。</p>
+        <p className="text-xs text-muted-foreground">跨报告推送记录，包含手动推送和 Hermes 自动推送。</p>
       </section>
 
       {/* ── LLM 模型配置 ─────────────────────────────── */}

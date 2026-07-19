@@ -13,6 +13,8 @@ app.use(
     logger,
     serializers: {
       req(req) {
+        // Intentionally omit headers to prevent Authorization / Cookie from
+        // appearing in logs even when verbose logging is enabled.
         return {
           id: req.id,
           method: req.method,

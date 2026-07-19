@@ -13,6 +13,7 @@ export const userProfileTable = pgTable("user_profile", {
 export const settingsTable = pgTable("settings", {
   id: text("id").primaryKey().default("default"),
   llmModels: jsonb("llm_models").notNull().default([]),
+  hermesConfig: jsonb("hermes_config").notNull().default({}),
   tushareToken: text("tushare_token"),
   cronWatchlistRefresh: text("cron_watchlist_refresh").notNull().default("0 8 * * *"),
   cronScreening: text("cron_screening").notNull().default("0 8 * * 1"),

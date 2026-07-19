@@ -1,9 +1,19 @@
 import { useState, useEffect } from 'react';
 import { useGetSettings, useUpdateSettings, useGenerateApiKey, useRevokeApiKey, useGetProfile, useUpdateProfile } from '@workspace/api-client-react';
-import { Key, Server, Clock, Plus, Trash2, Copy, Check, Brain, Edit2, Save, X, UserCircle } from 'lucide-react';
+import { Key, Server, Clock, Plus, Trash2, Copy, Check, Brain, Edit2, Save, X, UserCircle, Bot, Wifi, Loader2, CheckCircle2, XCircle } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 
 // ─── types ────────────────────────────────────────────────────────────────────
+
+type HermesConfig = {
+  enabled: boolean;
+  endpoint_url: string;
+  auth_token: string;
+  timeout_ms: number;
+  description: string;
+};
+
+type TestResult = { ok: boolean; latency_ms?: number; error?: string; status?: number } | null;
 
 type LlmModel = {
   id: string;
@@ -344,11 +354,32 @@ export default function SettingsPage() {
   const [editingModel, setEditingModel] = useState<LlmModel | null>(null);
   const [isAddingModel, setIsAddingModel] = useState(false);
 
+  // Hermes config
+  const [hermes, setHermes] = useState<HermesConfig>({
+    enabled: false, endpoint_url: '', auth_token: '', timeout_ms: 30000, description: '',
+  });
+  const [hermesTokenEditing, setHermesTokenEditing] = useState(false);
+  const [hermesShowToken, setHermesShowToken] = useState(false);
+  const [hermesDirty, setHermesDirty] = useState(false);
+  const [hermesSaving, setHermesSaving] = useState(false);
+  const [testResult, setTestResult] = useState<TestResult>(null);
+  const [testing, setTesting] = useState(false);
+
   useEffect(() => {
     if (settings) {
       setTushareToken(settings.tushare_token || '');
       setCronWatchlist(settings.cron_watchlist_refresh || '');
       setCronScreening(settings.cron_screening || '');
+      const hc = (settings as any).hermes_config as HermesConfig | undefined;
+      if (hc) {
+        setHermes({
+          enabled:      hc.enabled      ?? false,
+          endpoint_url: hc.endpoint_url ?? '',
+          auth_token:   hc.auth_token   ?? '',   // masked value from server
+          timeout_ms:   hc.timeout_ms   ?? 30000,
+          description:  hc.description  ?? '',
+        });
+      }
     }
   }, [settings]);
 
@@ -369,6 +400,35 @@ export default function SettingsPage() {
       toast({ title: '偏好已保存' });
     } catch {
       toast({ title: '保存失败', variant: 'destructive' });
+    }
+  };
+
+  const handleSaveHermes = async () => {
+    setHermesSaving(true);
+    try {
+      await updateMutation.mutateAsync({ data: { hermes_config: hermes as any } });
+      setHermesDirty(false);
+      setHermesTokenEditing(false);
+      refetch();
+      toast({ title: 'Hermes 配置已保存' });
+    } catch {
+      toast({ title: '保存失败', variant: 'destructive' });
+    } finally {
+      setHermesSaving(false);
+    }
+  };
+
+  const handleTestHermes = async () => {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const resp = await fetch('/api/settings/hermes/test', { method: 'POST' });
+      const data = await resp.json();
+      setTestResult(data);
+    } catch (e) {
+      setTestResult({ ok: false, error: String(e) });
+    } finally {
+      setTesting(false);
     }
   };
 
@@ -457,6 +517,140 @@ export default function SettingsPage() {
         <h1 className="text-2xl font-bold font-mono tracking-tight uppercase">System Configuration</h1>
         <p className="text-muted-foreground mt-1 text-sm">LLM 模型、数据源、Agent API 与自动化调度</p>
       </div>
+
+      {/* ── Hermes Agent 连接 ────────────────────────── */}
+      <section className="border border-border bg-card p-6 space-y-5">
+        <div className="flex items-center justify-between">
+          <h2 className="font-mono text-sm uppercase font-bold flex items-center gap-2">
+            <Bot className="w-4 h-4 text-primary" /> Hermes Agent 连接
+          </h2>
+          <div className="flex items-center gap-2">
+            {hermes.endpoint_url && (
+              <button
+                onClick={handleTestHermes}
+                disabled={testing}
+                className="flex items-center gap-1.5 px-3 py-1.5 border border-border text-muted-foreground hover:border-primary hover:text-primary font-mono text-xs uppercase transition-colors disabled:opacity-50"
+              >
+                {testing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wifi className="w-3.5 h-3.5" />}
+                {testing ? '测试中...' : '测试连接'}
+              </button>
+            )}
+            {hermesDirty && (
+              <button
+                onClick={handleSaveHermes}
+                disabled={hermesSaving}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-primary text-primary-foreground font-mono font-bold text-xs uppercase hover:bg-primary/90 disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {hermesSaving ? '保存中...' : '保存'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Connection status */}
+        {testResult && (
+          <div className={`flex items-center gap-3 px-4 py-3 border font-mono text-sm ${testResult.ok ? 'border-green-500/40 bg-green-500/5 text-green-400' : 'border-destructive/40 bg-destructive/5 text-destructive'}`}>
+            {testResult.ok
+              ? <CheckCircle2 className="w-4 h-4 shrink-0" />
+              : <XCircle className="w-4 h-4 shrink-0" />}
+            <span>
+              {testResult.ok
+                ? `连接成功 · 延迟 ${testResult.latency_ms}ms`
+                : `连接失败：${testResult.error}`}
+            </span>
+          </div>
+        )}
+
+        {/* Enable toggle */}
+        <div className="flex items-center justify-between py-2 border-b border-border">
+          <div>
+            <div className="font-mono text-sm font-bold">启用 Hermes 委托</div>
+            <div className="text-xs text-muted-foreground mt-0.5">
+              开启后，AI 推理任务（深度研究、市场扫描）将委托给 Hermes 执行，无需单独配置 LLM
+            </div>
+          </div>
+          <button
+            onClick={() => { setHermes(h => ({ ...h, enabled: !h.enabled })); setHermesDirty(true); }}
+            className={`relative w-11 h-6 rounded-none border transition-colors shrink-0 ${hermes.enabled ? 'bg-primary border-primary' : 'bg-muted border-border'}`}
+          >
+            <span className={`absolute top-0.5 w-5 h-5 bg-white transition-all ${hermes.enabled ? 'left-5' : 'left-0.5'}`} />
+          </button>
+        </div>
+
+        <div className="grid gap-4 max-w-xl">
+          {/* Endpoint URL */}
+          <div>
+            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">Agent 端点 URL *</label>
+            <input
+              value={hermes.endpoint_url}
+              onChange={e => { setHermes(h => ({ ...h, endpoint_url: e.target.value })); setHermesDirty(true); setTestResult(null); }}
+              className="w-full bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary"
+              placeholder="https://your-hermes.example.com"
+            />
+            <p className="text-[10px] text-muted-foreground mt-1">PIRS 会向此地址发 POST 请求，路径约定见文档</p>
+          </div>
+
+          {/* Auth token */}
+          <div>
+            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">鉴权 Token</label>
+            <div className="flex gap-2">
+              {hermesTokenEditing ? (
+                <input
+                  type={hermesShowToken ? 'text' : 'password'}
+                  value={hermes.auth_token}
+                  onChange={e => { setHermes(h => ({ ...h, auth_token: e.target.value })); setHermesDirty(true); }}
+                  autoFocus
+                  className="flex-1 bg-background border border-primary px-3 py-2 font-mono text-sm focus:outline-none"
+                  placeholder="Bearer token / API key"
+                />
+              ) : (
+                <div className="flex-1 bg-background border border-border px-3 py-2 font-mono text-sm text-muted-foreground">
+                  {hermes.auth_token ? hermes.auth_token : <span className="opacity-40">（未配置）</span>}
+                </div>
+              )}
+              <button
+                onClick={() => { setHermesShowToken(v => !v); }}
+                className="px-3 border border-border text-muted-foreground hover:text-foreground font-mono text-xs"
+              >
+                {hermesShowToken ? '隐藏' : '显示'}
+              </button>
+              <button
+                onClick={() => { setHermesTokenEditing(v => !v); if (!hermesTokenEditing) setHermes(h => ({ ...h, auth_token: '' })); }}
+                className="px-3 border border-border text-muted-foreground hover:text-primary font-mono text-xs"
+              >
+                {hermesTokenEditing ? '取消' : '修改'}
+              </button>
+            </div>
+          </div>
+
+          {/* Timeout */}
+          <div>
+            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">超时 (ms)</label>
+            <input
+              type="number" min={5000} max={300000} step={1000}
+              value={hermes.timeout_ms}
+              onChange={e => { setHermes(h => ({ ...h, timeout_ms: parseInt(e.target.value) || 30000 })); setHermesDirty(true); }}
+              className="w-40 bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary text-right"
+            />
+          </div>
+
+          {/* Description */}
+          <div>
+            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">备注</label>
+            <input
+              value={hermes.description}
+              onChange={e => { setHermes(h => ({ ...h, description: e.target.value })); setHermesDirty(true); }}
+              className="w-full bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary"
+              placeholder="e.g. 本地 Hermes v2 · 16B 模型"
+            />
+          </div>
+        </div>
+
+        <p className="text-xs text-muted-foreground">
+          PIRS 使用 Bearer Token 调用 Hermes；Hermes 回调 PIRS 时使用上方生成的 Agent API Key。
+        </p>
+      </section>
 
       {/* ── LLM 模型配置 ─────────────────────────────── */}
       <section className="border border-border bg-card p-6 space-y-5">

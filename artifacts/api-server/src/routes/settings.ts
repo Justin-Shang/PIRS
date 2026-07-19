@@ -22,8 +22,18 @@ function maskKey(key: string) {
 
 async function formatSettings(s: typeof settingsTable.$inferSelect) {
   const apiKeys = await db.select().from(apiKeysTable).where(isNull(apiKeysTable.revokedAt));
+  const hc = (s.hermesConfig as Record<string, unknown>) || {};
   return {
     llm_models: (s.llmModels as unknown[]) || [],
+    hermes_config: {
+      enabled:      (hc.enabled      as boolean)  ?? false,
+      endpoint_url: (hc.endpoint_url as string)   ?? "",
+      auth_token:   (hc.auth_token   as string)
+                      ? maskKey(hc.auth_token as string)
+                      : "",
+      timeout_ms:   (hc.timeout_ms   as number)   ?? 30000,
+      description:  (hc.description  as string)   ?? "",
+    },
     tushare_token: s.tushareToken ? maskKey(s.tushareToken) : null,
     cron_watchlist_refresh: s.cronWatchlistRefresh,
     cron_screening: s.cronScreening,
@@ -46,7 +56,7 @@ router.get("/settings", async (_req, res): Promise<void> => {
 
 router.put("/settings", async (req, res): Promise<void> => {
   await getOrCreateSettings();
-  const { llm_models, tushare_token, cron_watchlist_refresh, cron_screening, default_screening_framework_id } = req.body;
+  const { llm_models, hermes_config, tushare_token, cron_watchlist_refresh, cron_screening, default_screening_framework_id } = req.body;
 
   const updates: Record<string, unknown> = { updatedAt: new Date() };
   if (llm_models != null) updates.llmModels = llm_models;
@@ -54,9 +64,57 @@ router.put("/settings", async (req, res): Promise<void> => {
   if (cron_watchlist_refresh != null) updates.cronWatchlistRefresh = cron_watchlist_refresh;
   if (cron_screening != null) updates.cronScreening = cron_screening;
   if (default_screening_framework_id !== undefined) updates.defaultScreeningFrameworkId = default_screening_framework_id;
+  if (hermes_config != null) {
+    // Merge with existing to preserve auth_token if not re-submitted
+    const [existing] = await db.select().from(settingsTable).where(eq(settingsTable.id, "default"));
+    const prev = (existing?.hermesConfig as Record<string, unknown>) || {};
+    updates.hermesConfig = {
+      ...prev,
+      ...hermes_config,
+      // Don't overwrite stored token with masked placeholder
+      ...(hermes_config.auth_token && !hermes_config.auth_token.includes("•")
+        ? { auth_token: hermes_config.auth_token }
+        : { auth_token: prev.auth_token ?? "" }),
+    };
+  }
 
   const [updated] = await db.update(settingsTable).set(updates).where(eq(settingsTable.id, "default")).returning();
   res.json(await formatSettings(updated));
+});
+
+// Test connection to Hermes endpoint
+router.post("/settings/hermes/test", async (_req, res): Promise<void> => {
+  const [s] = await db.select().from(settingsTable).where(eq(settingsTable.id, "default"));
+  const hc = (s?.hermesConfig as Record<string, unknown>) || {};
+
+  if (!hc.endpoint_url) {
+    res.status(400).json({ ok: false, error: "未配置 Hermes 端点 URL" });
+    return;
+  }
+
+  const url = `${String(hc.endpoint_url).replace(/\/$/, "")}/health`;
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (hc.auth_token) headers["Authorization"] = `Bearer ${hc.auth_token}`;
+
+  const start = Date.now();
+  try {
+    const response = await fetch(url, {
+      method: "GET",
+      headers,
+      signal: AbortSignal.timeout(10000),
+    });
+    const latency = Date.now() - start;
+    if (response.ok) {
+      let body: unknown = null;
+      try { body = await response.json(); } catch {}
+      res.json({ ok: true, latency_ms: latency, status: response.status, body });
+    } else {
+      res.json({ ok: false, latency_ms: latency, status: response.status, error: `HTTP ${response.status}` });
+    }
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    res.json({ ok: false, latency_ms: Date.now() - start, error: msg });
+  }
 });
 
 router.post("/settings/api-keys", async (req, res): Promise<void> => {

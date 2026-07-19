@@ -6,6 +6,9 @@ import {
   ChevronDown, ChevronRight, Wrench, CheckCircle2, Clock,
   FileText, X, Search, ExternalLink,
 } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
+import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
+import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
 
@@ -329,6 +332,67 @@ function tryPrettyJson(s: string): string {
   } catch {
     return s;
   }
+}
+
+// ── Markdown renderer for assistant messages ──
+function MarkdownContent({ content, streaming }: { content: string; streaming?: boolean }) {
+  return (
+    <div className="prose prose-sm prose-invert max-w-none
+      prose-p:my-1.5 prose-p:leading-relaxed
+      prose-headings:font-mono prose-headings:font-bold prose-headings:text-foreground
+      prose-h1:text-base prose-h2:text-sm prose-h3:text-sm
+      prose-ul:my-1.5 prose-ol:my-1.5 prose-li:my-0.5
+      prose-li:marker:text-primary/60
+      prose-strong:text-foreground prose-strong:font-semibold
+      prose-em:text-foreground/80
+      prose-code:text-primary prose-code:bg-primary/10 prose-code:px-1 prose-code:py-0.5 prose-code:rounded-none prose-code:font-mono prose-code:text-xs prose-code:before:content-none prose-code:after:content-none
+      prose-pre:bg-transparent prose-pre:p-0 prose-pre:my-2
+      prose-blockquote:border-l-primary/40 prose-blockquote:text-muted-foreground prose-blockquote:not-italic
+      prose-hr:border-border
+      prose-a:text-primary prose-a:no-underline hover:prose-a:underline
+      font-mono text-sm text-foreground"
+    >
+      <ReactMarkdown
+        components={{
+          code({ className, children, ...props }) {
+            const match = /language-(\w+)/.exec(className || '');
+            const isBlock = !!match;
+            if (isBlock) {
+              return (
+                <SyntaxHighlighter
+                  style={oneDark}
+                  language={match[1]}
+                  PreTag="div"
+                  customStyle={{
+                    margin: 0,
+                    padding: '0.75rem 1rem',
+                    fontSize: '0.75rem',
+                    lineHeight: '1.5',
+                    borderRadius: 0,
+                    border: '1px solid hsl(var(--border))',
+                    background: 'hsl(var(--background))',
+                  }}
+                  codeTagProps={{ style: { fontFamily: 'var(--font-mono, monospace)' } }}
+                >
+                  {String(children).replace(/\n$/, '')}
+                </SyntaxHighlighter>
+              );
+            }
+            return (
+              <code className={className} {...props}>
+                {children}
+              </code>
+            );
+          },
+        }}
+      >
+        {content}
+      </ReactMarkdown>
+      {streaming && content && (
+        <span className="inline-block w-1 h-4 ml-0.5 bg-primary animate-pulse align-text-bottom" />
+      )}
+    </div>
+  );
 }
 
 export default function TongtianxiaoPage() {
@@ -835,20 +899,21 @@ export default function TongtianxiaoPage() {
                       {/* Message bubble */}
                       {(msg.content || msg.streaming) && (
                         <div
-                          className={`px-4 py-3 font-mono text-sm leading-relaxed whitespace-pre-wrap ${
+                          className={`px-4 py-3 ${
                             msg.role === 'user'
-                              ? 'bg-primary text-primary-foreground'
+                              ? 'bg-primary text-primary-foreground font-mono text-sm leading-relaxed whitespace-pre-wrap'
                               : 'border border-border bg-card text-foreground'
                           }`}
                         >
-                          {msg.content || (msg.streaming ? (
-                            <span className="flex items-center gap-2 text-muted-foreground">
+                          {msg.role === 'user' ? (
+                            msg.content
+                          ) : msg.content ? (
+                            <MarkdownContent content={msg.content} streaming={msg.streaming} />
+                          ) : msg.streaming ? (
+                            <span className="flex items-center gap-2 text-muted-foreground font-mono text-sm">
                               <Loader2 className="w-3 h-3 animate-spin" /> 思考中…
                             </span>
-                          ) : '')}
-                          {msg.streaming && msg.content && (
-                            <span className="inline-block w-1 h-4 ml-0.5 bg-primary animate-pulse align-text-bottom" />
-                          )}
+                          ) : null}
                         </div>
                       )}
                     </div>

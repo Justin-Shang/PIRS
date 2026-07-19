@@ -481,6 +481,10 @@ interface PendingResearch {
   conversationId: string | null;
   /** ID of the ephemeral system notice message injected into the message list */
   noticeId: string;
+  /** 'pending' while research is running; 'error' if pipeline failed */
+  status?: 'pending' | 'error';
+  /** Error message from the research pipeline (status === 'error') */
+  errorMessage?: string;
 }
 
 export default function TongtianxiaoPage() {
@@ -611,13 +615,15 @@ export default function TongtianxiaoPage() {
           setPendingResearch(null);
         } else if (data.status === 'error') {
           clearInterval(interval);
-          // Update ephemeral notice to "error"
+          const errMsg: string = data.error_message || '未知错误';
+          // Update ephemeral notice to "error" with actual error_message
           setMessages(prev => prev.map(m =>
             m.id === pendingResearch.noticeId
-              ? { ...m, content: `**${pendingResearch.code}** 研究分析失败，请稍后重试`, systemKind: 'research-error' as const }
+              ? { ...m, content: `**${pendingResearch.code}** 研究失败：${errMsg}`, systemKind: 'research-error' as const }
               : m
           ));
-          setPendingResearch(null);
+          // Keep pendingResearch alive in error state so the top banner shows retry UI
+          setPendingResearch(prev => prev ? { ...prev, status: 'error', errorMessage: errMsg } : null);
         }
       } catch {
         // poll silently
@@ -1111,23 +1117,55 @@ export default function TongtianxiaoPage() {
               )}
             </div>
 
-            {/* Research in-progress banner */}
+            {/* Research in-progress / error banner */}
             {pendingResearch && pendingResearch.conversationId === activeId && (
-              <div className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 flex items-center gap-3 shrink-0">
-                <Loader2 className="w-3.5 h-3.5 text-amber-500 animate-spin shrink-0" />
-                <div className="flex-1 min-w-0 font-mono text-xs text-amber-600 dark:text-amber-400">
-                  <span className="font-bold">{pendingResearch.code}</span>
-                  {pendingResearch.stockName && ` · ${pendingResearch.stockName}`}
-                  {' '}研究进行中，完成后将自动关联到本次对话…
+              pendingResearch.status === 'error' ? (
+                <div className="border-b border-destructive/30 bg-destructive/5 px-4 py-2 flex items-center gap-3 shrink-0">
+                  <X className="w-3.5 h-3.5 text-destructive shrink-0" />
+                  <div className="flex-1 min-w-0 font-mono text-xs text-destructive">
+                    <span className="font-bold">研究失败</span>
+                    {'：'}
+                    <span className="font-bold">{pendingResearch.code}</span>
+                    {pendingResearch.stockName && ` · ${pendingResearch.stockName}`}
+                    {pendingResearch.errorMessage && (
+                      <span className="ml-1 opacity-80">— {pendingResearch.errorMessage}</span>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => {
+                      const { code, conversationId } = pendingResearch;
+                      setPendingResearch(null);
+                      handleTriggerResearch(code, conversationId);
+                    }}
+                    className="shrink-0 flex items-center gap-1 px-2 py-1 border border-destructive/40 text-destructive hover:bg-destructive/10 font-mono text-[10px] uppercase transition-colors"
+                  >
+                    <RefreshCw className="w-3 h-3" /> 重试
+                  </button>
+                  <button
+                    onClick={() => setPendingResearch(null)}
+                    className="text-muted-foreground hover:text-foreground shrink-0"
+                    title="关闭"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
                 </div>
-                <button
-                  onClick={() => setPendingResearch(null)}
-                  className="text-muted-foreground hover:text-foreground shrink-0"
-                  title="取消追踪"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </div>
+              ) : (
+                <div className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 flex items-center gap-3 shrink-0">
+                  <Loader2 className="w-3.5 h-3.5 text-amber-500 animate-spin shrink-0" />
+                  <div className="flex-1 min-w-0 font-mono text-xs text-amber-600 dark:text-amber-400">
+                    <span className="font-bold">{pendingResearch.code}</span>
+                    {pendingResearch.stockName && ` · ${pendingResearch.stockName}`}
+                    {' '}研究进行中，完成后将自动关联到本次对话…
+                  </div>
+                  <button
+                    onClick={() => setPendingResearch(null)}
+                    className="text-muted-foreground hover:text-foreground shrink-0"
+                    title="取消追踪"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              )
             )}
 
             {/* Message list */}

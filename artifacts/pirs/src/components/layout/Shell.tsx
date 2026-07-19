@@ -20,7 +20,7 @@ const NAV_ITEMS = [
   { href: '/screen', label: 'Screening', icon: Search },
   { href: '/research', label: 'Deep Research', icon: BookOpen },
   { href: '/frameworks', label: 'Frameworks', icon: Network },
-  { href: '/tongtianxiao', label: '通天晓', icon: BrainCircuit },
+  { href: '/tongtianxiao', label: 'AI 对话', icon: BrainCircuit },
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
 

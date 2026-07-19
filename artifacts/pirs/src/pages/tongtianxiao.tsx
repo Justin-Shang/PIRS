@@ -225,9 +225,9 @@ export default function TongtianxiaoPage() {
           <Bot className="w-8 h-8 text-primary/60" />
         </div>
         <div>
-          <h2 className="font-mono font-bold text-xl uppercase text-foreground">通天晓未配置</h2>
+          <h2 className="font-mono font-bold text-xl uppercase text-foreground">AI 对话未配置</h2>
           <p className="text-muted-foreground text-sm mt-2 max-w-sm">
-            请先在设置页面配置 Hermes Agent 端点并启用连接，然后再使用通天晓对话功能。
+            请先在设置页面配置 Agent 端点并启用连接，然后再使用 AI 对话功能。
           </p>
         </div>
         <Link href="/settings">
@@ -253,7 +253,7 @@ export default function TongtianxiaoPage() {
       <div className="w-64 border-r border-border bg-card flex flex-col shrink-0">
         <div className="p-4 border-b border-border flex items-center justify-between">
           <span className="font-mono text-xs uppercase font-bold text-muted-foreground flex items-center gap-2">
-            <Bot className="w-3.5 h-3.5" /> 通天晓
+            <Bot className="w-3.5 h-3.5" /> AI 对话
           </span>
           <button
             onClick={handleNewConversation}
@@ -307,7 +307,7 @@ export default function TongtianxiaoPage() {
               <Bot className="w-8 h-8 text-primary/40" />
             </div>
             <div>
-              <h2 className="font-mono font-bold text-lg uppercase text-foreground">通天晓 Agent</h2>
+              <h2 className="font-mono font-bold text-lg uppercase text-foreground">AI 对话</h2>
               <p className="text-muted-foreground text-sm mt-1">选择左侧会话，或新建一个开始对话</p>
             </div>
             <button
@@ -395,7 +395,7 @@ export default function TongtianxiaoPage() {
                 )}
               </div>
               <p className="text-[10px] font-mono text-muted-foreground/50 mt-2">
-                通天晓 Agent · 消息自动落库 · 历史刷新不丢失
+                AI 对话 · 消息自动落库 · 历史刷新不丢失
               </p>
             </div>
           </>

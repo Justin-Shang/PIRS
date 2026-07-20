@@ -394,7 +394,7 @@ export default function SettingsPage() {
   const [hermesSaving, setHermesSaving] = useState(false);
   const [testResult, setTestResult] = useState<TestResult>(null);
   const [testing, setTesting] = useState(false);
-  const [hermesErrors, setHermesErrors] = useState<{ endpoint_url?: string; auth_token?: string }>({});
+  const [hermesErrors, setHermesErrors] = useState<{ endpoint_url?: string; auth_token?: string; wiki_url?: string }>({});
 
   // Wiki config (stored inside hermesConfig JSON)
   const [wikiTokenEditing, setWikiTokenEditing] = useState(false);
@@ -497,7 +497,7 @@ export default function SettingsPage() {
       setHermesErrors({});
       return true;
     }
-    const errors: { endpoint_url?: string; auth_token?: string } = {};
+    const errors: { endpoint_url?: string; auth_token?: string; wiki_url?: string } = {};
     const url = hermes.endpoint_url.trim();
     if (!url) {
       errors.endpoint_url = '必填：请输入 Agent 端点地址';
@@ -508,6 +508,12 @@ export default function SettingsPage() {
     }
     if (!hermes.auth_token.trim()) {
       errors.auth_token = '必填：请输入鉴权 Token';
+    }
+    const wikiUrl = hermes.wiki_url.trim();
+    if (wikiUrl) {
+      try { new URL(wikiUrl); } catch {
+        errors.wiki_url = '格式无效，请检查 Wiki URL（需含 https://）';
+      }
     }
     setHermesErrors(errors);
     return Object.keys(errors).length === 0;
@@ -894,11 +900,16 @@ export default function SettingsPage() {
             <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">Wiki Endpoint URL</label>
             <input
               value={hermes.wiki_url}
-              onChange={e => { setHermes(h => ({ ...h, wiki_url: e.target.value })); setHermesDirty(true); setWikiTestResult(null); }}
-              className="w-full bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary"
+              onChange={e => { setHermes(h => ({ ...h, wiki_url: e.target.value })); setHermesDirty(true); setWikiTestResult(null); if (hermesErrors.wiki_url) setHermesErrors(prev => ({ ...prev, wiki_url: undefined })); }}
+              className={`w-full bg-background border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary ${hermesErrors.wiki_url ? 'border-destructive' : 'border-border'}`}
               placeholder="https://your-wiki.example.com/api/pages"
             />
-            <p className="text-[10px] text-muted-foreground mt-1">PIRS 和 Hermes 会向此地址发送 POST 请求，携带 {'{title, content, source, pushed_at}'}</p>
+            {hermesErrors.wiki_url && (
+              <p className="text-[10px] text-destructive mt-1 font-mono">{hermesErrors.wiki_url}</p>
+            )}
+            {!hermesErrors.wiki_url && (
+              <p className="text-[10px] text-muted-foreground mt-1">PIRS 和 Hermes 会向此地址发送 POST 请求，携带 {'{title, content, source, pushed_at}'}</p>
+            )}
           </div>
 
           {/* Wiki Token */}

@@ -60,6 +60,24 @@ type WikiPushRecord = {
   error_message: string | null;
 };
 
+// ─── URL probe cache (session-scoped, TTL 30s) ────────────────────────────────
+
+type ProbeResult = { ok: boolean; latency_ms?: number; error?: string; status?: number };
+type ProbeCacheEntry = { result: ProbeResult; expiresAt: number };
+const urlProbeCache = new Map<string, ProbeCacheEntry>();
+const URL_PROBE_TTL_MS = 30_000;
+
+function getCachedProbe(url: string): ProbeResult | null {
+  const entry = urlProbeCache.get(url);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) { urlProbeCache.delete(url); return null; }
+  return entry.result;
+}
+
+function setCachedProbe(url: string, result: ProbeResult) {
+  urlProbeCache.set(url, { result, expiresAt: Date.now() + URL_PROBE_TTL_MS });
+}
+
 // ─── constants ────────────────────────────────────────────────────────────────
 
 const PROVIDERS = [
@@ -575,6 +593,9 @@ export default function SettingsPage() {
     if (!url) return;
     // Skip probe if format is already invalid (validateHermes will catch it)
     try { new URL(url); } catch { return; }
+    // Return cached result if still fresh
+    const cached = getCachedProbe(url);
+    if (cached) { setEndpointProbeResult(cached); return; }
     setEndpointProbing(true);
     setEndpointProbeResult(null);
     try {
@@ -584,6 +605,7 @@ export default function SettingsPage() {
         body: JSON.stringify({ url }),
       });
       const data = await resp.json();
+      setCachedProbe(url, data);
       setEndpointProbeResult(data);
     } catch (e) {
       setEndpointProbeResult({ ok: false, error: String(e) });
@@ -597,6 +619,9 @@ export default function SettingsPage() {
     if (!url) return;
     // Skip probe if format is invalid
     try { new URL(url); } catch { return; }
+    // Return cached result if still fresh
+    const cached = getCachedProbe(url);
+    if (cached) { setWikiUrlProbeResult(cached); return; }
     setWikiUrlProbing(true);
     setWikiUrlProbeResult(null);
     try {
@@ -606,6 +631,7 @@ export default function SettingsPage() {
         body: JSON.stringify({ url }),
       });
       const data = await resp.json();
+      setCachedProbe(url, data);
       setWikiUrlProbeResult(data);
     } catch (e) {
       setWikiUrlProbeResult({ ok: false, error: String(e) });

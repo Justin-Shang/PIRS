@@ -481,16 +481,19 @@ interface PendingResearch {
   conversationId: string | null;
   /** ID of the ephemeral system notice message injected into the message list */
   noticeId: string;
-  /** 'pending' while research is running; 'error' if pipeline failed */
-  status?: 'pending' | 'error';
+  /** 'pending' while running; 'error' if failed; 'completed' once done */
+  status?: 'pending' | 'error' | 'completed';
   /** Error message from the research pipeline (status === 'error') */
   errorMessage?: string;
   /** Unix ms timestamp when this item was created, used for 30-min expiry */
   startedAt?: number;
+  /** Unix ms timestamp when research completed, used for 24-hour expiry of completed banner */
+  completedAt?: number;
 }
 
 const PENDING_RESEARCH_KEY = 'pirs:pendingResearch';
 const PENDING_RESEARCH_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const COMPLETED_RESEARCH_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 function loadPendingResearchFromStorage(): PendingResearch[] {
   try {
@@ -498,10 +501,14 @@ function loadPendingResearchFromStorage(): PendingResearch[] {
     if (!raw) return [];
     const items: PendingResearch[] = JSON.parse(raw);
     const now = Date.now();
-    return items.filter(item =>
-      // Keep items without a startedAt (legacy) and items within 30 min
-      !item.startedAt || (now - item.startedAt) < PENDING_RESEARCH_TTL_MS
-    );
+    return items.filter(item => {
+      // Completed banners expire after 24h
+      if (item.status === 'completed') {
+        return item.completedAt ? (now - item.completedAt) < COMPLETED_RESEARCH_TTL_MS : false;
+      }
+      // Pending/error items expire after 30 min
+      return !item.startedAt || (now - item.startedAt) < PENDING_RESEARCH_TTL_MS;
+    });
   } catch {
     return [];
   }
@@ -669,14 +676,18 @@ export default function TongtianxiaoPage() {
                 // best effort
               }
             }
-            // Update ephemeral notice to "completed"
+            // Update ephemeral notice to "completed" (visible in the conversation it was triggered from)
             setMessages(prev => prev.map(m =>
               m.id === item.noticeId
                 ? { ...m, content: `**${item.code}** 研究已完成，报告已自动关联到本次对话`, systemKind: 'research-done' as const }
                 : m
             ));
-            // Remove from pending list
-            setPendingResearch(prev => prev.filter(r => r.reportId !== item.reportId));
+            // Mark as completed (keeps global banner visible) instead of removing
+            setPendingResearch(prev => prev.map(r =>
+              r.reportId === item.reportId
+                ? { ...r, status: 'completed' as const, completedAt: Date.now() }
+                : r
+            ));
           } else if (data.status === 'error') {
             const errMsg: string = data.error_message || '未知错误';
             // Update ephemeral notice to "error" with actual error_message
@@ -1142,6 +1153,72 @@ export default function TongtianxiaoPage() {
 
       {/* ── Right: chat area ── */}
       <div className="flex-1 flex flex-col overflow-hidden">
+
+        {/* ── Global research notification banners ── */}
+        {/* Completed research — visible no matter which conversation is open */}
+        {pendingResearch.filter(r => r.status === 'completed').map(item => (
+          <div key={item.reportId} className="border-b border-primary/30 bg-primary/8 px-4 py-2 flex items-center gap-3 shrink-0">
+            <CheckCircle2 className="w-3.5 h-3.5 text-primary shrink-0" />
+            <div className="flex-1 min-w-0 font-mono text-xs text-primary">
+              <span className="font-bold">{item.code}</span>
+              {item.stockName && <span className="text-primary/70"> · {item.stockName}</span>}
+              <span className="text-primary/70"> 研究已完成</span>
+              {item.completedAt && (
+                <span className="text-primary/50 ml-1.5">
+                  · {new Date(item.completedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-3 shrink-0">
+              {item.conversationId && (
+                <button
+                  onClick={() => setActiveId(item.conversationId)}
+                  className="flex items-center gap-1 px-2 py-1 border border-primary/40 text-primary hover:bg-primary/10 font-mono text-[10px] uppercase transition-colors"
+                >
+                  <ExternalLink className="w-3 h-3" /> 查看对话
+                </button>
+              )}
+              <button
+                onClick={() => setPendingResearch(prev => prev.filter(r => r.reportId !== item.reportId))}
+                className="text-muted-foreground hover:text-foreground"
+                title="关闭通知"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+        ))}
+
+        {/* Pending research in other conversations — surface when user is elsewhere */}
+        {pendingResearch
+          .filter(r => (!r.status || r.status === 'pending') && r.conversationId !== activeId)
+          .map(item => (
+            <div key={item.reportId} className="border-b border-amber-500/20 bg-amber-500/5 px-4 py-2 flex items-center gap-3 shrink-0">
+              <Loader2 className="w-3.5 h-3.5 text-amber-500 animate-spin shrink-0" />
+              <div className="flex-1 min-w-0 font-mono text-xs text-amber-600 dark:text-amber-400">
+                <span className="font-bold">{item.code}</span>
+                {item.stockName && ` · ${item.stockName}`}
+                {' '}研究进行中…
+              </div>
+              {item.conversationId && (
+                <button
+                  onClick={() => setActiveId(item.conversationId)}
+                  className="flex items-center gap-1 text-amber-600 dark:text-amber-400 hover:opacity-70 font-mono text-[10px] uppercase shrink-0 transition-opacity"
+                >
+                  <ExternalLink className="w-3 h-3" /> 前往对话
+                </button>
+              )}
+              <button
+                onClick={() => setPendingResearch(prev => prev.filter(r => r.reportId !== item.reportId))}
+                className="text-muted-foreground hover:text-foreground shrink-0"
+                title="取消追踪"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          ))
+        }
+
         {!activeId ? (
           <div className="flex-1 flex flex-col items-center justify-center gap-6 text-center px-8">
             <div className="w-16 h-16 border border-primary/20 flex items-center justify-center">

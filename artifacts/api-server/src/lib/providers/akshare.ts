@@ -5,7 +5,7 @@ import { logger } from "../logger.js";
 export class AKShareProvider implements IStockDataProvider {
   async fetchMetrics(code: string): Promise<StockMetrics | null> {
     try {
-      const raw = await runPythonScript("akshare_fetch.py", [code.padStart(6, "0")], 45000);
+      const raw = await runPythonScript("akshare_fetch.py", [code.padStart(6, "0")], 120000);
       if (raw.error) {
         logger.warn({ error: raw.error }, "AKShare script error");
         return null;

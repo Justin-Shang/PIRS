@@ -5,29 +5,52 @@ Usage: python3 akshare_fetch.py <code>
   code: 6-digit A-share code, e.g. "600519"
 Output: JSON object with available metrics, null for unavailable fields.
 
-AKShare API notes (verified 2026-07):
-  stock_zh_a_hist           — per-stock daily OHLCV + 涨跌幅. Fast, no PE/PB.
-  stock_financial_analysis_indicator(symbol, start_year)
-    Returns DataFrame: rows = reporting periods (oldest→newest), columns = metrics.
-    Most recent period = iloc[-1]. Values are already in % form for ratio fields.
-    Key columns: 净资产收益率(%), 销售毛利率(%), 销售净利率(%),
-                 主营业务收入增长率(%), 净利润增长率(%)
-  stock_individual_info_em  — may fail in some env (API format change); optional.
-  stock_zh_a_spot_em        — full market snapshot; too slow (timeout risk) → NOT used.
+AKShare API notes (verified 2026-07, v1.18.63):
+  stock_value_em(symbol)
+    → historical valuation DataFrame, sorted oldest→newest.
+    Columns: 数据日期, 当日收盘价, 当日涨跌幅, 总市值, 流通市值,
+             PE(TTM), PE(静), 市净率, 市销率, PEG值, 市现率, 总股本, 流通股本
+    当日涨跌幅 is already in percentage form (e.g. 0.91 = 0.91%).
+    总市值 is in yuan → divide by 1e8 for 亿元.
+
+  stock_financial_abstract_ths(symbol, indicator="按报告期")
+    → quarterly financials from 同花顺, sorted oldest→newest (~5s, single request).
+    Columns include: 报告期, 净利润同比增长率, 营业总收入同比增长率,
+                     销售净利率, 销售毛利率, 净资产收益率
+    Values are strings like "32.53%" → strip % → float → divide by 100 → decimal.
+
+  stock_info_a_code_name()
+    → static code→name mapping, no external request; used for stock name only.
+
+  BROKEN in v1.18.63 (do NOT use):
+    stock_individual_info_em  — ConnectionError (东方财富源)
+    stock_zh_a_hist           — ConnectionError (同上)
+    stock_financial_analysis_indicator — returns 0 rows
 """
 import sys
 import json
-import datetime
 import warnings
 warnings.filterwarnings("ignore")
+
 
 def safe_float(val, scale=1.0):
     try:
         v = float(str(val).strip().replace("%", "").replace(",", ""))
         result = round(v * scale, 4)
-        return None if result != result else result  # NaN check
+        return None if result != result else result  # NaN guard
     except Exception:
         return None
+
+
+def parse_pct_str(val):
+    """Parse a percentage string like '32.53%' → 0.3253 (decimal)."""
+    try:
+        v = float(str(val).strip().replace("%", "").replace(",", ""))
+        result = round(v / 100, 4)
+        return None if result != result else result
+    except Exception:
+        return None
+
 
 def main():
     if len(sys.argv) < 2:
@@ -52,62 +75,50 @@ def main():
     }
     errors = []
 
-    # ── 1. Basic info (name, industry) — optional, may fail ─────────────────
-    # stock_individual_info_em API format changed across versions; handle gracefully.
+    # ── 1. Stock name from static mapping (no network request) ───────────────
     try:
-        info = ak.stock_individual_info_em(symbol=code)
-        # Handle both old (3-col) and new (2-col) layouts robustly
-        info_dict = dict(zip(info.iloc[:, 0].tolist(), info.iloc[:, 1].tolist()))
-        result["name"]     = str(info_dict.get("股票简称", "")).strip() or None
-        result["industry"] = str(info_dict.get("行业", "")).strip() or None
-        mv_str = str(info_dict.get("总市值", ""))
-        if mv_str and mv_str not in ("--", "", "None"):
-            result["market_cap"] = safe_float(mv_str, 1 / 1e8)
+        name_df = ak.stock_info_a_code_name()
+        if name_df is not None and len(name_df) > 0:
+            cols = name_df.columns.tolist()
+            code_col, name_col = cols[0], cols[1] if len(cols) > 1 else None
+            if name_col:
+                match = name_df[name_df[code_col].astype(str).str.strip() == code]
+                if len(match) > 0:
+                    result["name"] = str(match.iloc[0][name_col]).strip() or None
     except Exception as e:
-        errors.append(f"stock_individual_info_em: {e}")
+        errors.append(f"stock_info_a_code_name: {e}")
 
-    # ── 2. Per-stock daily quote (price, 涨跌幅) ─────────────────────────────
-    # stock_zh_a_hist fetches a single stock — fast and reliable.
-    # Does NOT include PE/PB; those come from Tushare or BaoStock.
+    # ── 2. Valuation & price via stock_value_em ───────────────────────────────
+    # Returns full history sorted oldest→newest; take the last row for latest values.
+    # 当日涨跌幅 is already in % form (e.g. 0.91 = 0.91%) — no scaling needed.
+    # 总市值 is in yuan → scale by 1/1e8 to get 亿元.
     try:
-        today = datetime.date.today()
-        end = today.strftime("%Y%m%d")
-        start = (today - datetime.timedelta(days=7)).strftime("%Y%m%d")
-        hist = ak.stock_zh_a_hist(symbol=code, period="daily",
-                                   start_date=start, end_date=end, adjust="")
-        if hist is not None and len(hist) > 0:
-            last = hist.iloc[-1]
-            result["price"]            = safe_float(last.get("收盘"))
-            result["price_change_pct"] = safe_float(last.get("涨跌幅"))
+        val_df = ak.stock_value_em(symbol=code)
+        if val_df is not None and len(val_df) > 0:
+            last = val_df.iloc[-1]
+            result["price"]            = safe_float(last.get("当日收盘价"))
+            result["price_change_pct"] = safe_float(last.get("当日涨跌幅"))
+            result["pe_ttm"]           = safe_float(last.get("PE(TTM)"))
+            result["pb"]               = safe_float(last.get("市净率"))
+            result["ps"]               = safe_float(last.get("市销率"))
+            result["market_cap"]       = safe_float(last.get("总市值"), scale=1 / 1e8)
     except Exception as e:
-        errors.append(f"stock_zh_a_hist: {e}")
+        errors.append(f"stock_value_em: {e}")
 
-    # ── 3. Financial ratios ──────────────────────────────────────────────────
-    # stock_financial_analysis_indicator: rows=periods (asc by date), cols=metrics.
-    # Most recent period = iloc[-1]. Ratio values are in % form (e.g. 31.2 = 31.2%).
+    # ── 3. Financial ratios via stock_financial_abstract_ths ─────────────────
+    # 按报告期: quarterly data sorted oldest→newest; last row = most recent period.
+    # ~5s single request. Values are strings like "32.53%" → parse_pct_str → decimal.
     try:
-        # Use current year minus 1 as start to keep result set small and fast
-        start_year = str(datetime.date.today().year - 2)
-        fin = ak.stock_financial_analysis_indicator(symbol=code, start_year=start_year)
-        if fin is not None and len(fin) > 0:
-            recent = fin.iloc[-1]  # most recent reporting period
-
-            def get_col(candidates):
-                for col in candidates:
-                    if col in fin.columns:
-                        v = safe_float(recent.get(col))
-                        # Values are in % form → convert to decimal
-                        return round(v / 100, 4) if v is not None else None
-                return None
-
-            result["roe"]          = get_col(["净资产收益率(%)", "加权净资产收益率(%)"])
-            # 销售毛利率 returns NaN in current AKShare; use 主营业务利润率 as proxy
-            result["gross_margin"] = get_col(["主营业务利润率(%)", "销售毛利率(%)"])
-            result["net_margin"]   = get_col(["销售净利率(%)"])
-            result["revenue_yoy"]  = get_col(["主营业务收入增长率(%)"])
-            result["profit_yoy"]   = get_col(["净利润增长率(%)"])
+        fin_df = ak.stock_financial_abstract_ths(symbol=code, indicator="按报告期")
+        if fin_df is not None and len(fin_df) > 0:
+            recent = fin_df.iloc[-1]
+            result["roe"]          = parse_pct_str(recent.get("净资产收益率"))
+            result["gross_margin"] = parse_pct_str(recent.get("销售毛利率"))
+            result["net_margin"]   = parse_pct_str(recent.get("销售净利率"))
+            result["revenue_yoy"]  = parse_pct_str(recent.get("营业总收入同比增长率"))
+            result["profit_yoy"]   = parse_pct_str(recent.get("净利润同比增长率"))
     except Exception as e:
-        errors.append(f"stock_financial_analysis_indicator: {e}")
+        errors.append(f"stock_financial_abstract_ths: {e}")
 
     # Surface errors only if ALL metrics are still null (total failure)
     all_null = all(v is None for v in result.values())
@@ -120,10 +131,12 @@ def main():
             "如国内/香港 VPS 或已部署的 Autoscale 实例)"
             if is_network else ""
         )
-        print(json.dumps({"error": f"所有数据源均失败{hint}", "details": errors[:3]}))
+        print(json.dumps({"error": f"所有数据源均失败{hint}",
+                          "details": [str(e) for e in errors[:3]]}))
         sys.exit(1)
 
     print(json.dumps(result))
+
 
 if __name__ == "__main__":
     main()

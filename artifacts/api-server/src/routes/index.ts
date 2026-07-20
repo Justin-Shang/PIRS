@@ -14,7 +14,7 @@ import stocksRouter from "./stocks";
 import chatRouter from "./chat";
 import tongtianxiaoRouter from "./tongtianxiao";
 import wikiRouter from "./wiki";
-import mcpRouter from "./mcp";
+import { mcpRouter } from "./mcp";
 
 const router: IRouter = Router();
 

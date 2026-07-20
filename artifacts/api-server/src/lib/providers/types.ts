@@ -31,11 +31,10 @@ export interface IStockDataProvider {
   fetchBasicInfo?(code: string): Promise<StockBasicInfo | null>;
 }
 
-export type DataSourceType = "none" | "tushare" | "akshare" | "baostock" | "custom_api" | "hermes";
+export type DataSourceType = "none" | "akshare" | "baostock" | "custom_api" | "hermes";
 
 export interface DataSourceConfig {
   type: DataSourceType;
-  tushare_token?: string;
   custom_endpoint?: string;
   custom_token?: string;
   custom_method?: "GET" | "POST";

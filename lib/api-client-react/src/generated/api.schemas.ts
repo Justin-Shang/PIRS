@@ -689,8 +689,8 @@ export type SettingsApiKeysItem = {
 };
 
 export interface DataSourceConfig {
-  type: 'none' | 'tushare' | 'akshare' | 'baostock' | 'custom_api' | 'hermes';
-  tushare_token?: string;
+  type: 'none' | 'akshare' | 'baostock' | 'custom_api' | 'hermes';
+
   custom_endpoint?: string;
   custom_token?: string;
   custom_method?: 'GET' | 'POST';
@@ -699,8 +699,6 @@ export interface DataSourceConfig {
 
 export interface Settings {
   llm_models: LlmModelConfig[];
-  /** @nullable */
-  tushare_token?: string | null;
   data_source_config?: DataSourceConfig;
   /** Cron expression for watchlist refresh */
   cron_watchlist_refresh?: string;
@@ -714,8 +712,6 @@ export interface Settings {
 export interface SettingsUpdate {
   /** @nullable */
   llm_models?: LlmModelConfig[] | null;
-  /** @nullable */
-  tushare_token?: string | null;
   data_source_config?: DataSourceConfig;
   /** @nullable */
   cron_watchlist_refresh?: string | null;

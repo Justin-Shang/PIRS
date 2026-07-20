@@ -20,11 +20,10 @@ type HermesConfig = {
 
 type TestResult = { ok: boolean; latency_ms?: number; error?: string; status?: number } | null;
 
-type DataSourceType = "none" | "tushare" | "akshare" | "baostock" | "custom_api" | "hermes";
+type DataSourceType = "none" | "akshare" | "baostock" | "custom_api" | "hermes";
 
 type DataSourceConfig = {
   type: DataSourceType;
-  tushare_token: string;
   custom_endpoint: string;
   custom_token: string;
   custom_method: "GET" | "POST";
@@ -364,9 +363,8 @@ export default function SettingsPage() {
   const updateProfileMutation = useUpdateProfile();
   const { toast } = useToast();
 
-  const [tushareToken, setTushareToken] = useState('');
   const [dataSource, setDataSource] = useState<DataSourceConfig>({
-    type: 'none', tushare_token: '', custom_endpoint: '', custom_token: '', custom_method: 'GET', custom_metrics_path: '',
+    type: 'none', custom_endpoint: '', custom_token: '', custom_method: 'GET', custom_metrics_path: '',
   });
   const [dsTokenEditing, setDsTokenEditing] = useState(false);
   const [cronWatchlist, setCronWatchlist] = useState('');
@@ -447,11 +445,9 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (settings) {
-      setTushareToken(settings.tushare_token || '');
       const dsc = (settings as any).data_source_config as DataSourceConfig | undefined;
       if (dsc) setDataSource({
         type:                dsc.type                || 'none',
-        tushare_token:       dsc.tushare_token       || '',
         custom_endpoint:     dsc.custom_endpoint     || '',
         custom_token:        dsc.custom_token        || '',
         custom_method:       dsc.custom_method       || 'GET',
@@ -1250,33 +1246,12 @@ Content-Type: application/json
               className="w-full bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary"
             >
               <option value="none">不使用外部数据源（仅本地种子数据）</option>
-              <option value="tushare">Tushare（Token 认证）</option>
               <option value="akshare">AKShare（免费，无需 Token）</option>
               <option value="baostock">BaoStock（免费，无需 Token）</option>
               <option value="custom_api">自定义 HTTP API</option>
               <option value="hermes">通过 Hermes Agent 拉取</option>
             </select>
           </div>
-
-          {/* Tushare token */}
-          {dataSource.type === 'tushare' && (
-            <div>
-              <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">Tushare Token</label>
-              <div className="flex gap-2">
-                <input
-                  type={dsTokenEditing ? 'text' : 'password'}
-                  value={dataSource.tushare_token}
-                  onChange={e => setDataSource(d => ({ ...d, tushare_token: e.target.value }))}
-                  onFocus={() => setDsTokenEditing(true)}
-                  className="flex-1 bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary"
-                  placeholder="输入 Tushare API Token"
-                />
-              </div>
-              <p className="text-[10px] text-muted-foreground mt-1">
-                注册地址：<a href="https://tushare.pro/register" target="_blank" rel="noreferrer" className="text-primary underline">tushare.pro</a>，登录后在个人中心获取 Token。
-              </p>
-            </div>
-          )}
 
           {/* AKShare info */}
           {dataSource.type === 'akshare' && (
@@ -1404,8 +1379,7 @@ Content-Type: application/json
               {[
                 ['search_stocks',     '按代码/名称搜索 A 股（本地 DB）'],
                 ['get_local_metrics', '读取本地 DB 中的股票指标（快，可能非实时）'],
-                ['get_stock_data',    '拉取实时指标，source=auto|tushare|akshare|baostock'],
-                ['fetch_tushare',     'Tushare Pro（需配置 Token）'],
+                ['get_stock_data',    '拉取实时指标，source=auto|akshare|baostock'],
                 ['fetch_akshare',     'AKShare 免费数据（Python venv）'],
                 ['fetch_baostock',    'BaoStock 免费数据（Python venv）'],
               ].map(([name, desc]) => (
@@ -1419,7 +1393,7 @@ Content-Type: application/json
 
           {/* Network requirement note */}
           <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300 space-y-1">
-            <p><span className="font-bold">⚠ 网络要求（实时数据）：</span>AKShare / BaoStock / Tushare Pro 需要访问中国金融 API（东方财富、新浪财经、tushare.pro），Replit 开发沙箱可能无法连通。</p>
+            <p><span className="font-bold">⚠ 网络要求（实时数据）：</span>AKShare / BaoStock 需要访问中国金融 API（东方财富、新浪财经），Replit 开发沙箱可能无法连通，请部署到国内 / 香港服务器后使用。</p>
             <p>建议 <strong>Publish → Autoscale</strong> 部署后使用，或自托管到国内 / 香港服务器。</p>
             <p><strong>search_stocks 和 get_local_metrics 始终可用</strong>，不依赖外网。</p>
           </div>
@@ -1450,7 +1424,7 @@ Content-Type: application/json
           <Plug className="w-4 h-4 text-primary" /> MCP 股票数据服务
         </h2>
         <p className="text-xs text-muted-foreground">
-          PIRS 内置 MCP（Model Context Protocol）服务端，支持 Hermes、Claude Desktop 等客户端直接调用 A 股数据工具（Tushare / AKShare / BaoStock）。
+          PIRS 内置 MCP（Model Context Protocol）服务端，支持 Hermes、Claude Desktop 等客户端直接调用 A 股数据工具（AKShare / BaoStock）。
         </p>
         <div className="space-y-3 max-w-xl">
           <div>
@@ -1482,8 +1456,7 @@ Content-Type: application/json
               {([
                 ['search_stocks',     '按代码/名称搜索 A 股（本地 DB）'],
                 ['get_local_metrics', '读取本地 DB 股票指标（快，可能非实时）'],
-                ['get_stock_data',    '拉取实时指标，source=auto|tushare|akshare|baostock'],
-                ['fetch_tushare',     'Tushare Pro（需已配置 Token）'],
+                ['get_stock_data',    '拉取实时指标，source=auto|akshare|baostock'],
                 ['fetch_akshare',     'AKShare 免费数据'],
                 ['fetch_baostock',    'BaoStock 免费数据'],
               ] as [string, string][]).map(([name, desc]) => (

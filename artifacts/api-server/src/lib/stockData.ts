@@ -1,16 +1,10 @@
-// Stock data service - wraps AKShare via Tushare HTTP API
-// Falls back to cached/demo data when token is not configured.
+// Stock data service — local DB helpers for stock search and metrics.
 
 import axios from "axios";
 import { db } from "@workspace/db";
 import { stocksTable, stockMetricsTable, settingsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { logger } from "./logger";
-
-async function getTushareToken(): Promise<string | null> {
-  const [settings] = await db.select().from(settingsTable).where(eq(settingsTable.id, "default"));
-  return settings?.tushareToken || null;
-}
 
 export async function searchStocks(query: string): Promise<Array<{
   code: string; name: string; market: string; industry: string; sector: string; listing_date: string | null; is_st: boolean;

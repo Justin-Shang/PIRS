@@ -41,10 +41,8 @@ async function formatSettings(s: typeof settingsTable.$inferSelect) {
                       ? maskSecret(hc.wiki_token as string)
                       : "",
     },
-    tushare_token: s.tushareToken ? maskSecret(s.tushareToken) : null,
     data_source_config: {
       type:                (dsc.type                as string) || "none",
-      tushare_token:       (dsc.tushare_token       as string) ? maskSecret(dsc.tushare_token as string) : "",
       custom_endpoint:     (dsc.custom_endpoint     as string) || "",
       custom_token:        (dsc.custom_token        as string) ? maskSecret(dsc.custom_token as string) : "",
       custom_method:       (dsc.custom_method       as string) || "GET",
@@ -71,11 +69,10 @@ router.get("/settings", async (_req, res): Promise<void> => {
 
 router.put("/settings", async (req, res): Promise<void> => {
   await getOrCreateSettings();
-  const { llm_models, hermes_config, tushare_token, data_source_config, cron_watchlist_refresh, cron_screening, default_screening_framework_id } = req.body;
+  const { llm_models, hermes_config, data_source_config, cron_watchlist_refresh, cron_screening, default_screening_framework_id } = req.body;
 
   const updates: Record<string, unknown> = { updatedAt: new Date() };
   if (llm_models != null) updates.llmModels = llm_models;
-  if (tushare_token !== undefined) updates.tushareToken = tushare_token;
 
   if (data_source_config != null) {
     const [existing] = await db.select().from(settingsTable).where(eq(settingsTable.id, "default"));
@@ -90,9 +87,6 @@ router.put("/settings", async (req, res): Promise<void> => {
     updates.dataSourceConfig = {
       ...prev,
       ...data_source_config,
-      tushare_token: isUnchangedSecret(data_source_config.tushare_token, prev.tushare_token)
-        ? (prev.tushare_token ?? "")
-        : data_source_config.tushare_token,
       custom_token: isUnchangedSecret(data_source_config.custom_token, prev.custom_token)
         ? (prev.custom_token ?? "")
         : data_source_config.custom_token,

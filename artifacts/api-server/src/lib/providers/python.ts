@@ -8,6 +8,9 @@ import { fileURLToPath } from "node:url";
 import { logger } from "../logger.js";
 
 const VENV_PYTHON = "/home/runner/.pirs-venv/bin/python3";
+// esbuild bundles everything into dist/index.mjs, so import.meta.url resolves to
+// dist/index.mjs (not dist/lib/providers/python.mjs). One level up from dist/ is
+// the artifact root; then src/python holds the scripts.
 const SCRIPTS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "python");
 
 export async function runPythonScript(scriptName: string, args: string[], timeoutMs = 30000): Promise<Record<string, unknown>> {
@@ -32,9 +35,19 @@ export async function runPythonScript(scriptName: string, args: string[], timeou
         return;
       }
       try {
-        resolve(JSON.parse(stdout.trim()));
+        // Some Python libraries (e.g. baostock) print non-JSON lines to stdout
+        // before the actual JSON result (e.g. "login success!").
+        // Find the last line that looks like a JSON object or array.
+        const lines = stdout.trim().split("\n");
+        const jsonLine = [...lines].reverse().find(l => {
+          const t = l.trim();
+          return (t.startsWith("{") && t.endsWith("}")) ||
+                 (t.startsWith("[") && t.endsWith("]"));
+        });
+        if (!jsonLine) throw new Error("No JSON line found in output");
+        resolve(JSON.parse(jsonLine));
       } catch {
-        reject(new Error(`Failed to parse Python output: ${stdout.slice(0, 200)}`));
+        reject(new Error(`Failed to parse Python output: ${stdout.slice(0, 300)}`));
       }
     });
 

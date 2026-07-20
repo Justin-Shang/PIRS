@@ -639,6 +639,13 @@ export default function TongtianxiaoPage() {
     pendingResearchRef.current = pendingResearch;
   }, [pendingResearch]);
 
+  // Request browser notification permission once on first load
+  useEffect(() => {
+    if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      Notification.requestPermission().catch(() => {/* ignore */});
+    }
+  }, []);
+
   // Persist pendingResearch to localStorage on every change
   useEffect(() => {
     savePendingResearchToStorage(pendingResearch);
@@ -688,6 +695,23 @@ export default function TongtianxiaoPage() {
                 ? { ...r, status: 'completed' as const, completedAt: Date.now() }
                 : r
             ));
+            // Fire browser notification if permission was granted
+            if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+              try {
+                const stockLabel = item.stockName ? `${item.stockName}（${item.code}）` : item.code;
+                const n = new Notification('研究完成 · PIRS', {
+                  body: `${stockLabel} 的深度研究报告已就绪，点击查看。`,
+                  icon: `${BASE}/favicon.ico`,
+                  tag: `pirs-research-${item.reportId}`,
+                });
+                n.onclick = () => {
+                  window.focus();
+                  n.close();
+                };
+              } catch {
+                // Notification may fail in some environments — silently ignore
+              }
+            }
           } else if (data.status === 'error') {
             const errMsg: string = data.error_message || '未知错误';
             // Update ephemeral notice to "error" with actual error_message

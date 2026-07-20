@@ -606,17 +606,29 @@ export default function TongtianxiaoPage() {
               m.role === 'system' && m.id ? { ...m, systemKind: 'report-switch' as const } : m
             )
           : [];
-        // Re-inject ephemeral notices for any pending research items tied to this conversation
+        // Re-inject ephemeral notices for any pending/error research items tied to this conversation
         // (they are lost on page refresh since they're not persisted to the DB)
         const restored = pendingResearchRef.current.filter(
-          item => item.conversationId === activeId && (!item.status || item.status === 'pending')
+          item => item.conversationId === activeId && (!item.status || item.status === 'pending' || item.status === 'error')
         );
-        const notices: Message[] = restored.map(item => ({
-          id: item.noticeId,
-          role: 'system' as const,
-          content: `已触发 **${item.code}** 的研究分析，预计 5 分钟完成，完成后将自动关联到本次对话…`,
-          systemKind: 'research-pending' as const,
-        }));
+        const notices: Message[] = restored.map(item => {
+          if (item.status === 'error') {
+            return {
+              id: item.noticeId,
+              role: 'system' as const,
+              content: item.errorMessage
+                ? `**${item.code}** 研究失败：${item.errorMessage}`
+                : `**${item.code}** 研究失败`,
+              systemKind: 'research-error' as const,
+            };
+          }
+          return {
+            id: item.noticeId,
+            role: 'system' as const,
+            content: `已触发 **${item.code}** 的研究分析，预计 5 分钟完成，完成后将自动关联到本次对话…`,
+            systemKind: 'research-pending' as const,
+          };
+        });
         setMessages([...baseMessages, ...notices]);
         setActiveConv(conv as Conversation);
       })

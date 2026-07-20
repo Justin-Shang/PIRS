@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
 import { useAutoResize } from '@/hooks/useAutoResize';
 import { useGetSettings, useUpdateSettings, useGenerateApiKey, useRevokeApiKey, useGetProfile, useUpdateProfile } from '@workspace/api-client-react';
-import { Key, Server, Clock, Plus, Trash2, Copy, Check, Brain, Edit2, Save, X, UserCircle, Bot, Wifi, Loader2, CheckCircle2, XCircle, Globe, History } from 'lucide-react';
+import { Key, Server, Clock, Plus, Trash2, Copy, Check, Brain, Edit2, Save, X, UserCircle, Bot, Wifi, Loader2, CheckCircle2, XCircle, Globe, History, Bell, BellOff, Volume2, VolumeX, AlertTriangle } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { useNotificationPrefs, playNotificationSound } from '@/hooks/useNotificationPrefs';
 
 // ─── types ────────────────────────────────────────────────────────────────────
 
@@ -362,6 +363,7 @@ export default function SettingsPage() {
   const { data: profile, refetch: refetchProfile } = useGetProfile();
   const updateProfileMutation = useUpdateProfile();
   const { toast } = useToast();
+  const { browserPushEnabled, soundEnabled, setBrowserPushEnabled, setSoundEnabled } = useNotificationPrefs();
 
   const [dataSource, setDataSource] = useState<DataSourceConfig>({
     type: 'none', custom_endpoint: '', custom_token: '', custom_method: 'GET', custom_metrics_path: '',
@@ -1597,6 +1599,109 @@ Content-Type: application/json
         <p className="text-xs text-muted-foreground">
           Hermes Agent 使用此 Key 与 PIRS 交互。Key 始终可复制，吊销后立即失效。
         </p>
+      </section>
+
+      {/* ── 通知偏好 ─────────────────────────────────── */}
+      <section className="border border-border bg-card p-6 space-y-4">
+        <h2 className="font-mono text-sm uppercase font-bold flex items-center gap-2">
+          <Bell className="w-4 h-4 text-primary" /> 通知偏好
+        </h2>
+        <div className="max-w-lg space-y-4">
+          {/* Browser push toggle */}
+          <div className="flex items-start gap-4">
+            <div className="flex-1 min-w-0">
+              <div className="font-mono text-sm font-semibold text-foreground flex items-center gap-2">
+                {browserPushEnabled
+                  ? <Bell className="w-4 h-4 text-primary shrink-0" />
+                  : <BellOff className="w-4 h-4 text-muted-foreground shrink-0" />
+                }
+                浏览器推送通知
+              </div>
+              <div className="font-mono text-[11px] text-muted-foreground mt-0.5">
+                研究完成时通过系统通知告知（即使 PIRS 页面在后台）
+              </div>
+              {(() => {
+                if (typeof Notification === 'undefined') return null;
+                if (Notification.permission === 'denied') {
+                  return (
+                    <div className="mt-2 flex items-start gap-2 text-amber-500 font-mono text-[11px]">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>
+                        浏览器已拒绝通知权限，PIRS 内的开关不影响此限制。
+                        请在浏览器地址栏左侧的网站设置中手动重新授权，然后刷新页面。
+                      </span>
+                    </div>
+                  );
+                }
+                if (Notification.permission === 'default' && browserPushEnabled) {
+                  return (
+                    <div className="mt-2 font-mono text-[11px] text-muted-foreground">
+                      首次使用时浏览器会弹出授权提示。
+                    </div>
+                  );
+                }
+                return null;
+              })()}
+            </div>
+            <button
+              onClick={() => setBrowserPushEnabled(!browserPushEnabled)}
+              className={`shrink-0 relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none ${
+                browserPushEnabled ? 'bg-primary' : 'bg-muted-foreground/30'
+              }`}
+              role="switch"
+              aria-checked={browserPushEnabled}
+            >
+              <span
+                className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                  browserPushEnabled ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="border-t border-border/50" />
+
+          {/* Sound toggle */}
+          <div className="flex items-start gap-4">
+            <div className="flex-1 min-w-0">
+              <div className="font-mono text-sm font-semibold text-foreground flex items-center gap-2">
+                {soundEnabled
+                  ? <Volume2 className="w-4 h-4 text-primary shrink-0" />
+                  : <VolumeX className="w-4 h-4 text-muted-foreground shrink-0" />
+                }
+                声音提醒
+              </div>
+              <div className="font-mono text-[11px] text-muted-foreground mt-0.5">
+                研究完成时播放提示音
+              </div>
+            </div>
+            <div className="flex items-center gap-3 shrink-0">
+              {soundEnabled && (
+                <button
+                  onClick={() => playNotificationSound()}
+                  className="px-2 py-1 border border-border text-muted-foreground hover:border-primary hover:text-primary font-mono text-[10px] uppercase transition-colors"
+                  title="预览提示音"
+                >
+                  试听
+                </button>
+              )}
+              <button
+                onClick={() => setSoundEnabled(!soundEnabled)}
+                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none ${
+                  soundEnabled ? 'bg-primary' : 'bg-muted-foreground/30'
+                }`}
+                role="switch"
+                aria-checked={soundEnabled}
+              >
+                <span
+                  className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                    soundEnabled ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+        </div>
       </section>
 
       {/* ── 自动化调度 ────────────────────────────────── */}

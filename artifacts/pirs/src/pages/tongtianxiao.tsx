@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useAutoResize } from '@/hooks/useAutoResize';
+import { useNotificationPrefs, playNotificationSound } from '@/hooks/useNotificationPrefs';
 import { Link } from 'wouter';
 import { useResearchBadge } from '@/context/ResearchBadgeContext';
 import {
@@ -526,6 +527,7 @@ function savePendingResearchToStorage(items: PendingResearch[]) {
 
 export default function TongtianxiaoPage() {
   const { clearBadge } = useResearchBadge();
+  const { browserPushEnabled, soundEnabled } = useNotificationPrefs();
 
   // Clear the sidebar badge as soon as the user opens this page
   useEffect(() => {
@@ -703,8 +705,8 @@ export default function TongtianxiaoPage() {
                 ? { ...r, status: 'completed' as const, completedAt: Date.now() }
                 : r
             ));
-            // Fire browser notification if permission was granted
-            if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            // Fire browser notification if permission was granted and user has not opted out
+            if (browserPushEnabled && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
               try {
                 const stockLabel = item.stockName ? `${item.stockName}（${item.code}）` : item.code;
                 const n = new Notification('研究完成 · PIRS', {
@@ -719,6 +721,10 @@ export default function TongtianxiaoPage() {
               } catch {
                 // Notification may fail in some environments — silently ignore
               }
+            }
+            // Play sound notification if user has opted in
+            if (soundEnabled) {
+              playNotificationSound();
             }
           } else if (data.status === 'error') {
             const errMsg: string = data.error_message || '未知错误';

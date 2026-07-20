@@ -396,6 +396,7 @@ export default function SettingsPage() {
   const [hermesSaving, setHermesSaving] = useState(false);
   const [testResult, setTestResult] = useState<TestResult>(null);
   const [testing, setTesting] = useState(false);
+  const [hermesErrors, setHermesErrors] = useState<{ endpoint_url?: string; auth_token?: string }>({});
 
   // Wiki config (stored inside hermesConfig JSON)
   const [wikiTokenEditing, setWikiTokenEditing] = useState(false);
@@ -495,14 +496,51 @@ export default function SettingsPage() {
     }
   };
 
+  const validateHermes = (): boolean => {
+    if (!hermes.enabled) {
+      setHermesErrors({});
+      return true;
+    }
+    const errors: { endpoint_url?: string; auth_token?: string } = {};
+    const url = hermes.endpoint_url.trim();
+    if (!url) {
+      errors.endpoint_url = '必填：请输入 Agent 端点地址';
+    } else {
+      try { new URL(url); } catch {
+        errors.endpoint_url = '格式无效，请检查 URL（需含 https://）';
+      }
+    }
+    if (!hermes.auth_token.trim()) {
+      errors.auth_token = '必填：请输入鉴权 Token';
+    }
+    setHermesErrors(errors);
+    return Object.keys(errors).length === 0;
+  };
+
   const handleSaveHermes = async () => {
+    if (!validateHermes()) return;
     setHermesSaving(true);
     try {
       await updateMutation.mutateAsync({ data: { hermes_config: hermes } as any });
       setHermesDirty(false);
       setHermesTokenEditing(false);
+      setHermesErrors({});
       refetch();
       toast({ title: 'Hermes 配置已保存' });
+      // Auto connectivity test after save
+      if (hermes.enabled && hermes.endpoint_url) {
+        setTesting(true);
+        setTestResult(null);
+        try {
+          const resp = await fetch('/api/settings/hermes/test', { method: 'POST' });
+          const data = await resp.json();
+          setTestResult(data);
+        } catch (e) {
+          setTestResult({ ok: false, error: String(e) });
+        } finally {
+          setTesting(false);
+        }
+      }
     } catch {
       toast({ title: '保存失败', variant: 'destructive' });
     } finally {
@@ -699,28 +737,40 @@ export default function SettingsPage() {
             <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">Agent 端点 URL *</label>
             <input
               value={hermes.endpoint_url}
-              onChange={e => { setHermes(h => ({ ...h, endpoint_url: e.target.value })); setHermesDirty(true); setTestResult(null); }}
-              className="w-full bg-background border border-border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary"
+              onChange={e => {
+                setHermes(h => ({ ...h, endpoint_url: e.target.value }));
+                setHermesDirty(true);
+                setTestResult(null);
+                if (hermesErrors.endpoint_url) setHermesErrors(err => ({ ...err, endpoint_url: undefined }));
+              }}
+              className={`w-full bg-background border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary ${hermesErrors.endpoint_url ? 'border-destructive' : 'border-border'}`}
               placeholder="https://your-hermes.example.com"
             />
-            <p className="text-[10px] text-muted-foreground mt-1">PIRS 会向此地址发 POST 请求，路径约定见文档</p>
+            {hermesErrors.endpoint_url
+              ? <p className="text-[10px] text-destructive mt-1 font-mono">{hermesErrors.endpoint_url}</p>
+              : <p className="text-[10px] text-muted-foreground mt-1">PIRS 会向此地址发 POST 请求，路径约定见文档</p>
+            }
           </div>
 
           {/* Auth token */}
           <div>
-            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">鉴权 Token</label>
+            <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">鉴权 Token *</label>
             <div className="flex gap-2">
               {hermesTokenEditing ? (
                 <input
                   type={hermesShowToken ? 'text' : 'password'}
                   value={hermes.auth_token}
-                  onChange={e => { setHermes(h => ({ ...h, auth_token: e.target.value })); setHermesDirty(true); }}
+                  onChange={e => {
+                    setHermes(h => ({ ...h, auth_token: e.target.value }));
+                    setHermesDirty(true);
+                    if (hermesErrors.auth_token) setHermesErrors(err => ({ ...err, auth_token: undefined }));
+                  }}
                   autoFocus
-                  className="flex-1 bg-background border border-primary px-3 py-2 font-mono text-sm focus:outline-none"
+                  className={`flex-1 bg-background border px-3 py-2 font-mono text-sm focus:outline-none ${hermesErrors.auth_token ? 'border-destructive' : 'border-primary'}`}
                   placeholder="Bearer token / API key"
                 />
               ) : (
-                <div className="flex-1 bg-background border border-border px-3 py-2 font-mono text-sm text-muted-foreground">
+                <div className={`flex-1 bg-background border px-3 py-2 font-mono text-sm text-muted-foreground ${hermesErrors.auth_token ? 'border-destructive' : 'border-border'}`}>
                   {hermes.auth_token ? hermes.auth_token : <span className="opacity-40">（未配置）</span>}
                 </div>
               )}
@@ -731,12 +781,19 @@ export default function SettingsPage() {
                 {hermesShowToken ? '隐藏' : '显示'}
               </button>
               <button
-                onClick={() => { setHermesTokenEditing(v => !v); if (!hermesTokenEditing) setHermes(h => ({ ...h, auth_token: '' })); }}
+                onClick={() => {
+                  setHermesTokenEditing(v => !v);
+                  if (!hermesTokenEditing) setHermes(h => ({ ...h, auth_token: '' }));
+                  if (hermesErrors.auth_token) setHermesErrors(err => ({ ...err, auth_token: undefined }));
+                }}
                 className="px-3 border border-border text-muted-foreground hover:text-primary font-mono text-xs"
               >
                 {hermesTokenEditing ? '取消' : '修改'}
               </button>
             </div>
+            {hermesErrors.auth_token && (
+              <p className="text-[10px] text-destructive mt-1 font-mono">{hermesErrors.auth_token}</p>
+            )}
           </div>
 
           {/* Timeout */}

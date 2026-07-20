@@ -620,11 +620,18 @@ export default function TongtianxiaoPage() {
               return m;
             })
           : [];
-        // Re-inject ephemeral notices for any pending/error research items tied to this conversation
+        // Re-inject ephemeral notices for any pending/error/completed research items tied to this conversation
         // (they are lost on page refresh since they're not persisted to the DB)
-        const restored = pendingResearchRef.current.filter(
-          item => item.conversationId === activeId && (!item.status || item.status === 'pending' || item.status === 'error')
-        );
+        const now = Date.now();
+        const restored = pendingResearchRef.current.filter(item => {
+          if (item.conversationId !== activeId) return false;
+          if (!item.status || item.status === 'pending' || item.status === 'error') return true;
+          // completed items: restore within 24-hour TTL
+          if (item.status === 'completed') {
+            return item.completedAt ? (now - item.completedAt) < COMPLETED_RESEARCH_TTL_MS : false;
+          }
+          return false;
+        });
         const notices: Message[] = restored.map(item => {
           if (item.status === 'error') {
             return {
@@ -634,6 +641,14 @@ export default function TongtianxiaoPage() {
                 ? `**${item.code}** 研究失败：${item.errorMessage}`
                 : `**${item.code}** 研究失败`,
               systemKind: 'research-error' as const,
+            };
+          }
+          if (item.status === 'completed') {
+            return {
+              id: item.noticeId,
+              role: 'system' as const,
+              content: `**${item.code}** 研究已完成，报告已自动关联到本次对话`,
+              systemKind: 'research-done' as const,
             };
           }
           return {

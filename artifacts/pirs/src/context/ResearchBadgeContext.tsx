@@ -18,6 +18,8 @@ interface ResearchBadgeContextValue {
   badgeCount: number;
   /** Number of research items currently in progress (pending) */
   pendingCount: number;
+  /** Number of research items that ended with an error */
+  errorCount: number;
   /** Call when the user visits the Tongtianxiao page to dismiss the badge */
   clearBadge: () => void;
 }
@@ -25,13 +27,14 @@ interface ResearchBadgeContextValue {
 const ResearchBadgeContext = createContext<ResearchBadgeContextValue>({
   badgeCount: 0,
   pendingCount: 0,
+  errorCount: 0,
   clearBadge: () => {},
 });
 
-function readCounts(): { badgeCount: number; pendingCount: number } {
+function readCounts(): { badgeCount: number; pendingCount: number; errorCount: number } {
   try {
     const raw = localStorage.getItem(PENDING_RESEARCH_KEY);
-    if (!raw) return { badgeCount: 0, pendingCount: 0 };
+    if (!raw) return { badgeCount: 0, pendingCount: 0, errorCount: 0 };
     const items: PendingResearchItem[] = JSON.parse(raw);
     const clearedAt = Number(localStorage.getItem(BADGE_CLEARED_KEY) ?? '0');
     const now = Date.now();
@@ -44,14 +47,17 @@ function readCounts(): { badgeCount: number; pendingCount: number } {
     const pendingCount = items.filter(item =>
       !item.status || item.status === 'pending'
     ).length;
-    return { badgeCount, pendingCount };
+    const errorCount = items.filter(item =>
+      item.status === 'error'
+    ).length;
+    return { badgeCount, pendingCount, errorCount };
   } catch {
-    return { badgeCount: 0, pendingCount: 0 };
+    return { badgeCount: 0, pendingCount: 0, errorCount: 0 };
   }
 }
 
 export function ResearchBadgeProvider({ children }: { children: React.ReactNode }) {
-  const [counts, setCounts] = useState<{ badgeCount: number; pendingCount: number }>(() => readCounts());
+  const [counts, setCounts] = useState<{ badgeCount: number; pendingCount: number; errorCount: number }>(() => readCounts());
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const refresh = useCallback(() => {
@@ -73,12 +79,23 @@ export function ResearchBadgeProvider({ children }: { children: React.ReactNode 
   }, [refresh]);
 
   const clearBadge = useCallback(() => {
+    // Clear completed badge and remove error items from localStorage
     localStorage.setItem(BADGE_CLEARED_KEY, String(Date.now()));
-    setCounts(prev => ({ ...prev, badgeCount: 0 }));
+    try {
+      const raw = localStorage.getItem(PENDING_RESEARCH_KEY);
+      if (raw) {
+        const items: PendingResearchItem[] = JSON.parse(raw);
+        const filtered = items.filter(item => item.status !== 'error');
+        localStorage.setItem(PENDING_RESEARCH_KEY, JSON.stringify(filtered));
+      }
+    } catch {
+      // ignore
+    }
+    setCounts(prev => ({ ...prev, badgeCount: 0, errorCount: 0 }));
   }, []);
 
   return (
-    <ResearchBadgeContext.Provider value={{ badgeCount: counts.badgeCount, pendingCount: counts.pendingCount, clearBadge }}>
+    <ResearchBadgeContext.Provider value={{ badgeCount: counts.badgeCount, pendingCount: counts.pendingCount, errorCount: counts.errorCount, clearBadge }}>
       {children}
     </ResearchBadgeContext.Provider>
   );

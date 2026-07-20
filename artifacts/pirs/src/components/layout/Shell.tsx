@@ -29,7 +29,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
   const { signOut } = useClerk();
   const { user } = useUser();
-  const { badgeCount, pendingCount } = useResearchBadge();
+  const { badgeCount, pendingCount, errorCount } = useResearchBadge();
 
   return (
     <div className="flex h-screen w-full bg-background overflow-hidden text-sm">
@@ -48,6 +48,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             const isTongtianxiao = item.href === '/tongtianxiao';
             const showCompletedBadge = isTongtianxiao && badgeCount > 0;
             const showPendingBadge = isTongtianxiao && pendingCount > 0;
+            const showErrorBadge = isTongtianxiao && errorCount > 0;
             return (
               <Link 
                 key={item.href} 
@@ -60,7 +61,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               >
                 <item.icon className="w-4 h-4 shrink-0" />
                 <span className="font-medium flex-1">{item.label}</span>
-                {(showCompletedBadge || showPendingBadge) && (
+                {(showCompletedBadge || showPendingBadge || showErrorBadge) && (
                   <span className="ml-auto flex items-center gap-1 shrink-0">
                     {showPendingBadge && (
                       <span
@@ -76,6 +77,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
                             animationDuration: '0.9s',
                           }}
                         />
+                      </span>
+                    )}
+                    {showErrorBadge && (
+                      <span
+                        title={`${errorCount} 研究失败`}
+                        className="min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-destructive text-destructive-foreground font-mono font-bold text-[10px] leading-none"
+                      >
+                        !
                       </span>
                     )}
                     {showCompletedBadge && (

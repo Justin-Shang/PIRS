@@ -13,6 +13,7 @@ function formatFramework(f: typeof frameworksTable.$inferSelect) {
     type: f.type,
     description: f.description || null,
     is_builtin: f.isBuiltin,
+    is_enabled: f.isEnabled,
     hard_filters: (f.hardFilters as unknown[]) || [],
     dimensions: (f.dimensions as unknown[]) || [],
     system_prompt: f.systemPrompt,
@@ -70,12 +71,7 @@ router.put("/frameworks/:id", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Framework not found" });
     return;
   }
-  if (framework.isBuiltin) {
-    res.status(403).json({ error: "Cannot modify built-in frameworks" });
-    return;
-  }
-
-  const { name, description, hard_filters, dimensions, system_prompt, environment } = req.body;
+  const { name, description, hard_filters, dimensions, system_prompt, environment, is_enabled } = req.body;
   const updates: Record<string, unknown> = { updatedAt: new Date() };
   if (name != null) updates.name = name;
   if (description !== undefined) updates.description = description;
@@ -83,6 +79,7 @@ router.put("/frameworks/:id", async (req, res): Promise<void> => {
   if (dimensions != null) updates.dimensions = dimensions;
   if (system_prompt != null) updates.systemPrompt = system_prompt;
   if (environment != null) updates.environment = environment;
+  if (is_enabled !== undefined) updates.isEnabled = is_enabled;
 
   const [updated] = await db.update(frameworksTable).set(updates).where(eq(frameworksTable.id, id)).returning();
   res.json(formatFramework(updated));

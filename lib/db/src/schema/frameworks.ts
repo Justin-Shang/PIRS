@@ -8,6 +8,7 @@ export const frameworksTable = pgTable("frameworks", {
   type: text("type").notNull().default("custom"),
   description: text("description"),
   isBuiltin: boolean("is_builtin").notNull().default(false),
+  isEnabled: boolean("is_enabled").notNull().default(true),
   hardFilters: jsonb("hard_filters").notNull().default([]),
   dimensions: jsonb("dimensions").notNull().default([]),
   systemPrompt: text("system_prompt").notNull().default(""),

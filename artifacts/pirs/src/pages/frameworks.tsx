@@ -10,7 +10,7 @@ import {
 } from '@workspace/api-client-react';
 import {
   Lock, Network, Plus, Trash2, Edit2, Save, X,
-  ChevronDown, ChevronUp, GripVertical, AlertTriangle, Settings2
+  ChevronDown, ChevronUp, GripVertical, AlertTriangle, Settings2, ToggleLeft, ToggleRight
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 
@@ -446,7 +446,18 @@ export default function Frameworks() {
   // display data: editing takes precedence over selected
   const viewEdit = edit;
   const viewFramework = !isNew ? selectedFramework : null;
-  const readonly = !isEditing || (!isNew && viewFramework?.is_builtin);
+  const readonly = !isEditing;
+
+  const handleToggleEnabled = async (f: typeof selectedFramework) => {
+    if (!f) return;
+    try {
+      await updateMutation.mutateAsync({ id: f.id, is_enabled: !f.is_enabled });
+      refetch();
+      toast({ title: f.is_enabled ? '框架已禁用' : '框架已启用' });
+    } catch {
+      toast({ title: '操作失败', variant: 'destructive' });
+    }
+  };
 
   return (
     <div className="flex h-[calc(100vh-3.25rem)] max-w-[1600px] mx-auto overflow-hidden">
@@ -485,7 +496,7 @@ export default function Frameworks() {
             return (
               <div key={f.id} className="group relative">
                 <button
-                  className={`w-full text-left flex items-start gap-2 px-3 py-2.5 border transition-colors ${isSelected ? 'border-primary bg-primary/5' : 'border-transparent hover:border-border'}`}
+                  className={`w-full text-left flex items-start gap-2 px-3 py-2.5 border transition-colors ${isSelected ? 'border-primary bg-primary/5' : 'border-transparent hover:border-border'} ${!f.is_enabled ? 'opacity-50' : ''}`}
                   onClick={() => { if (!isEditing) { setSelectedId(f.id); setEdit(null); setActiveTab('dimensions'); } }}
                   disabled={isEditing && !isSelected}
                 >
@@ -499,12 +510,13 @@ export default function Frameworks() {
                       <span className="text-[10px] font-mono text-muted-foreground uppercase">{f.type}</span>
                       <span className="text-muted-foreground/40 text-[10px]">·</span>
                       <span className="text-[10px] font-mono text-muted-foreground">{f.dimensions.length} 维度</span>
+                      {!f.is_enabled && <span className="text-[10px] font-mono text-muted-foreground/60 uppercase">已禁用</span>}
                     </div>
                   </div>
                 </button>
 
-                {/* hover actions */}
-                {!f.is_builtin && !isEditing && (
+                {/* hover actions — edit for all, delete only for non-builtins */}
+                {!isEditing && (
                   <div className="absolute right-2 top-1/2 -translate-y-1/2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                     <button
                       onClick={() => startEdit(f)}
@@ -513,13 +525,15 @@ export default function Frameworks() {
                     >
                       <Edit2 className="w-3 h-3" />
                     </button>
-                    <button
-                      onClick={() => setDeleteConfirm(f.id)}
-                      className="p-1.5 text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
-                      title="删除"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
+                    {!f.is_builtin && (
+                      <button
+                        onClick={() => setDeleteConfirm(f.id)}
+                        className="p-1.5 text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                        title="删除"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -569,10 +583,13 @@ export default function Frameworks() {
                   </div>
                 ) : (
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <h2 className="text-xl font-mono font-bold">{selectedFramework?.name}</h2>
                       {selectedFramework?.is_builtin && (
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 border border-border bg-muted text-muted-foreground uppercase">内置 · 只读</span>
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 border border-border bg-muted text-muted-foreground uppercase">内置</span>
+                      )}
+                      {selectedFramework && !selectedFramework.is_enabled && (
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 border border-border bg-muted text-muted-foreground/60 uppercase">已禁用</span>
                       )}
                     </div>
                     {selectedFramework?.description && (
@@ -595,10 +612,28 @@ export default function Frameworks() {
                       {createMutation.isPending || updateMutation.isPending ? '保存中...' : '保存'}
                     </button>
                   </>
-                ) : selectedFramework && !selectedFramework.is_builtin ? (
-                  <button onClick={() => startEdit(selectedFramework)} className="flex items-center gap-1.5 px-3 py-1.5 border border-border hover:border-primary hover:text-primary font-mono text-xs uppercase transition-colors">
-                    <Edit2 className="w-3.5 h-3.5" /> 编辑
-                  </button>
+                ) : selectedFramework ? (
+                  <div className="flex items-center gap-2">
+                    {/* Enable / disable toggle */}
+                    <button
+                      onClick={() => handleToggleEnabled(selectedFramework)}
+                      disabled={updateMutation.isPending}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 border font-mono text-xs uppercase transition-colors disabled:opacity-50 ${
+                        selectedFramework.is_enabled
+                          ? 'border-border text-muted-foreground hover:border-destructive hover:text-destructive'
+                          : 'border-primary text-primary hover:bg-primary/10'
+                      }`}
+                      title={selectedFramework.is_enabled ? '点击禁用此框架' : '点击启用此框架'}
+                    >
+                      {selectedFramework.is_enabled
+                        ? <><ToggleRight className="w-3.5 h-3.5" /> 已启用</>
+                        : <><ToggleLeft className="w-3.5 h-3.5" /> 已禁用</>
+                      }
+                    </button>
+                    <button onClick={() => startEdit(selectedFramework)} className="flex items-center gap-1.5 px-3 py-1.5 border border-border hover:border-primary hover:text-primary font-mono text-xs uppercase transition-colors">
+                      <Edit2 className="w-3.5 h-3.5" /> 编辑
+                    </button>
+                  </div>
                 ) : null}
               </div>
             </div>

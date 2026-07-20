@@ -409,6 +409,7 @@ export const FrameworkEnvironment = {
 } as const;
 
 export interface Framework {
+  is_enabled: boolean;
   id: string;
   name: string;
   type: FrameworkType;
@@ -479,6 +480,7 @@ export interface FrameworkUpdate {
   system_prompt?: string | null;
   /** @nullable */
   environment?: FrameworkUpdateEnvironment;
+  is_enabled?: boolean;
 }
 
 /**

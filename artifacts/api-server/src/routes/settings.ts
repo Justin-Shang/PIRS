@@ -205,6 +205,50 @@ router.post("/settings/hermes/test", async (_req, res): Promise<void> => {
   }
 });
 
+// Lightweight reachability probe for a Wiki URL
+// Accepts url in request body so users can test before saving.
+router.post("/settings/wiki/test", async (req, res): Promise<void> => {
+  const { url: wikiUrl } = req.body as { url?: string };
+
+  if (!wikiUrl || typeof wikiUrl !== "string" || !wikiUrl.trim()) {
+    res.status(400).json({ ok: false, error: "缺少 url 参数" });
+    return;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(wikiUrl.trim());
+  } catch {
+    res.status(400).json({ ok: false, error: "Wiki URL 格式无效" });
+    return;
+  }
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    res.status(400).json({ ok: false, error: "仅支持 http/https" });
+    return;
+  }
+
+  const start = Date.now();
+  try {
+    const response = await fetch(parsed.toString(), {
+      method: "HEAD",
+      signal: AbortSignal.timeout(5000),
+    });
+    const latency = Date.now() - start;
+    // Any HTTP response means the host is reachable
+    res.json({ ok: true, latency_ms: latency, status: response.status });
+  } catch (err: unknown) {
+    const latency = Date.now() - start;
+    const msg = err instanceof Error ? err.message : String(err);
+    const isTimeout = msg.includes("timeout") || msg.includes("abort") || msg.toLowerCase().includes("timed out");
+    res.json({
+      ok: false,
+      latency_ms: latency,
+      error: isTimeout ? "连接超时（5s），请检查地址或网络" : `无法连接：${msg}`,
+    });
+  }
+});
+
 router.post("/settings/api-keys", async (req, res): Promise<void> => {
   const { label } = req.body || {};
   const rawKey = `pirs_${uuidv4().replace(/-/g, "")}`;

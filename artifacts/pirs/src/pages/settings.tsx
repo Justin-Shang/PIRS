@@ -405,6 +405,8 @@ export default function SettingsPage() {
   const [wikiShowToken, setWikiShowToken] = useState(false);
   const [wikiTestResult, setWikiTestResult] = useState<TestResult>(null);
   const [wikiTesting, setWikiTesting] = useState(false);
+  const [wikiUrlProbing, setWikiUrlProbing] = useState(false);
+  const [wikiUrlProbeResult, setWikiUrlProbeResult] = useState<{ ok: boolean; latency_ms?: number; error?: string; status?: number } | null>(null);
   const [wikiPushHistory, setWikiPushHistory] = useState<WikiPushRecord[]>([]);
   const [wikiHistoryLoading, setWikiHistoryLoading] = useState(false);
   const [wikiHistoryTotal, setWikiHistoryTotal] = useState(0);
@@ -587,6 +589,31 @@ export default function SettingsPage() {
       setEndpointProbeResult({ ok: false, error: String(e) });
     } finally {
       setEndpointProbing(false);
+    }
+  };
+
+  const handleTestWikiConnectivity = async () => {
+    const url = hermes.wiki_url.trim();
+    if (!url) return;
+    setWikiUrlProbing(true);
+    setWikiUrlProbeResult(null);
+    try {
+      const resp = await fetch('/api/settings/wiki/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      });
+      let data: { ok: boolean; latency_ms?: number; error?: string; status?: number };
+      try {
+        data = await resp.json();
+      } catch {
+        data = { ok: false, error: `HTTP ${resp.status}` };
+      }
+      setWikiUrlProbeResult(data);
+    } catch (e) {
+      setWikiUrlProbeResult({ ok: false, error: String(e) });
+    } finally {
+      setWikiUrlProbing(false);
     }
   };
 
@@ -902,6 +929,16 @@ export default function SettingsPage() {
           <div className="flex items-center gap-2">
             {hermes.wiki_url && (
               <button
+                onClick={handleTestWikiConnectivity}
+                disabled={wikiUrlProbing}
+                className="flex items-center gap-1.5 px-3 py-1.5 border border-border text-muted-foreground hover:border-primary hover:text-primary font-mono text-xs uppercase transition-colors disabled:opacity-50"
+              >
+                {wikiUrlProbing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wifi className="w-3.5 h-3.5" />}
+                {wikiUrlProbing ? '探测中...' : '测试连通'}
+              </button>
+            )}
+            {hermes.wiki_url && (
+              <button
                 onClick={handleTestWikiPush}
                 disabled={wikiTesting}
                 className="flex items-center gap-1.5 px-3 py-1.5 border border-border text-muted-foreground hover:border-primary hover:text-primary font-mono text-xs uppercase transition-colors disabled:opacity-50"
@@ -941,18 +978,37 @@ export default function SettingsPage() {
           {/* Wiki Endpoint URL */}
           <div>
             <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">Wiki Endpoint URL</label>
-            <input
-              value={hermes.wiki_url}
-              onChange={e => { setHermes(h => ({ ...h, wiki_url: e.target.value })); setHermesDirty(true); setWikiTestResult(null); if (hermesErrors.wiki_url) setHermesErrors(prev => ({ ...prev, wiki_url: undefined })); }}
-              className={`w-full bg-background border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary ${hermesErrors.wiki_url ? 'border-destructive' : 'border-border'}`}
-              placeholder="https://your-wiki.example.com/api/pages"
-            />
-            {hermesErrors.wiki_url && (
-              <p className="text-[10px] text-destructive mt-1 font-mono">{hermesErrors.wiki_url}</p>
-            )}
-            {!hermesErrors.wiki_url && (
-              <p className="text-[10px] text-muted-foreground mt-1">PIRS 和 Hermes 会向此地址发送 POST 请求，携带 {'{title, content, source, pushed_at}'}</p>
-            )}
+            <div className="relative">
+              <input
+                value={hermes.wiki_url}
+                onChange={e => {
+                  setHermes(h => ({ ...h, wiki_url: e.target.value }));
+                  setHermesDirty(true);
+                  setWikiTestResult(null);
+                  setWikiUrlProbeResult(null);
+                  if (hermesErrors.wiki_url) setHermesErrors(prev => ({ ...prev, wiki_url: undefined }));
+                }}
+                className={`w-full bg-background border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary pr-8 ${hermesErrors.wiki_url ? 'border-destructive' : 'border-border'}`}
+                placeholder="https://your-wiki.example.com/api/pages"
+              />
+              {wikiUrlProbing && (
+                <Loader2 className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 animate-spin text-muted-foreground" />
+              )}
+              {!wikiUrlProbing && wikiUrlProbeResult?.ok && (
+                <CheckCircle2 className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-green-500" />
+              )}
+              {!wikiUrlProbing && wikiUrlProbeResult && !wikiUrlProbeResult.ok && (
+                <XCircle className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-amber-500" />
+              )}
+            </div>
+            {hermesErrors.wiki_url
+              ? <p className="text-[10px] text-destructive mt-1 font-mono">{hermesErrors.wiki_url}</p>
+              : wikiUrlProbeResult && !wikiUrlProbeResult.ok
+                ? <p className="text-[10px] text-amber-500 mt-1 font-mono">⚠ 地址探测失败（{wikiUrlProbeResult.error}）— 仍可保存，但请确认地址可访问</p>
+                : wikiUrlProbeResult?.ok
+                  ? <p className="text-[10px] text-green-500 mt-1 font-mono">✓ 地址可达 · 延迟 {wikiUrlProbeResult.latency_ms}ms</p>
+                  : <p className="text-[10px] text-muted-foreground mt-1">PIRS 和 Hermes 会向此地址发送 POST 请求，携带 {'{title, content, source, pushed_at}'}</p>
+            }
           </div>
 
           {/* Wiki Token */}

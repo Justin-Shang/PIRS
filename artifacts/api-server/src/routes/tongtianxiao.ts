@@ -154,12 +154,13 @@ async function buildReportContext(reportId: string): Promise<string | null> {
   if (!report) return null;
 
   const header = [
-    `# 研究报告上下文`,
+    `# 研究报告上下文（已更新）`,
+    `> **重要：** 以下是当前对话关联的研究报告。如果此前对话中曾引用过其他报告，请完全忽略旧报告内容，以本报告为准。`,
     `**股票：** ${report.stockName}（${report.code}）`,
     `**问题：** ${report.question}`,
   ].join("\n");
 
-  const footer = `\n---\n以上是用户在对话中关联的研究报告。回答时请标注所引用的章节名称（如「摘要」「财务数据」等）。`;
+  const footer = `\n---\n以上是用户当前关联的研究报告（旧报告上下文已作废）。回答时请标注所引用的章节名称（如「摘要」「财务数据」等）。`;
 
   // Priority-ordered sections: higher priority sections consume budget first.
   type SectionEntry = { label: string; content: string; cap: number };
@@ -371,6 +372,10 @@ router.patch("/tongtianxiao/conversations/:id", async (req: Request, res: Expres
         stockName,
         // Reset injection flag so next turn re-injects the new report context
         reportContextInjected: false,
+        // Clear lastResponseId so Hermes starts a fresh session with no continuity
+        // from the previous report's conversation chain. Without this, Hermes may
+        // still have the old report cached server-side via previous_response_id.
+        lastResponseId: null,
         updatedAt: new Date(),
       })
       .where(eq(hermesConversationsTable.id, id))

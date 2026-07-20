@@ -482,16 +482,27 @@ router.post("/tongtianxiao/conversations/:id/research-complete", async (req: Req
       return;
     }
 
-    const { stockName, stockCode, pendingMessageId } = req.body as {
+    const { stockName, stockCode, pendingMessageId, durationMs } = req.body as {
       stockName?: string;
       stockCode?: string;
       pendingMessageId?: string;
+      durationMs?: number;
     };
     const stockLabel = stockName
       ? `${stockName}（${stockCode || ""}）`
       : (stockCode || "该股票");
 
-    const content = `已完成 ${stockLabel} 的研究并关联到本次对话`;
+    let durationSuffix = "";
+    if (typeof durationMs === "number" && durationMs > 0) {
+      const totalSecs = Math.round(durationMs / 1000);
+      const mins = Math.floor(totalSecs / 60);
+      const secs = totalSecs % 60;
+      durationSuffix = mins > 0
+        ? ` · 耗时 ${mins} 分 ${secs} 秒`
+        : ` · 耗时 ${secs} 秒`;
+    }
+
+    const content = `已完成 ${stockLabel} 的研究并关联到本次对话${durationSuffix}`;
 
     let msgId: string;
     if (pendingMessageId) {

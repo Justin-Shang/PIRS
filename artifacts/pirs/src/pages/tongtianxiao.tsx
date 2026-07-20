@@ -499,6 +499,13 @@ const PENDING_RESEARCH_KEY = 'pirs:pendingResearch';
 const PENDING_RESEARCH_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const COMPLETED_RESEARCH_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
+function formatDuration(ms: number): string {
+  const totalSecs = Math.round(ms / 1000);
+  const mins = Math.floor(totalSecs / 60);
+  const secs = totalSecs % 60;
+  return mins > 0 ? `${mins} 分 ${secs} 秒` : `${secs} 秒`;
+}
+
 function loadPendingResearchFromStorage(): PendingResearch[] {
   try {
     const raw = localStorage.getItem(PENDING_RESEARCH_KEY);
@@ -810,6 +817,12 @@ export default function TongtianxiaoPage() {
                 // best effort
               }
             }
+            // Calculate how long the research took (from when polling item was created)
+            const durationMs = item.startedAt ? Date.now() - item.startedAt : undefined;
+            const durationSuffix = durationMs ? ` · 耗时 ${formatDuration(durationMs)}` : '';
+            const stockLabel = item.stockName ? `${item.stockName}（${item.code}）` : item.code;
+            const doneContent = `已完成 ${stockLabel} 的研究并关联到本次对话${durationSuffix}`;
+
             // Update (or insert) the system message in DB so it survives page refresh.
             // Pass pendingMessageId so the backend updates the existing pending row in-place
             // rather than inserting a new row — keeps the timeline clean.
@@ -822,6 +835,7 @@ export default function TongtianxiaoPage() {
                     stockName: item.stockName,
                     stockCode: item.code,
                     pendingMessageId: item.noticeId,
+                    durationMs,
                   }),
                 });
                 if (pm.ok) {
@@ -839,7 +853,7 @@ export default function TongtianxiaoPage() {
                     ...m,
                     // Use persisted DB id so it won't be re-injected as ephemeral on reload
                     ...(persistedId ? { id: persistedId } : {}),
-                    content: `**${item.code}** 研究已完成，报告已自动关联到本次对话`,
+                    content: doneContent,
                     systemKind: 'research-done' as const,
                   }
                 : m

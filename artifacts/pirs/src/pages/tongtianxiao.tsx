@@ -62,6 +62,8 @@ interface Message {
   toolCalls?: ToolCall[];
   /** Discriminates ephemeral system notice bubbles (not persisted to DB) */
   systemKind?: 'research-pending' | 'research-done' | 'research-error' | 'report-switch';
+  /** ISO timestamp from DB — only present on persisted messages */
+  createdAt?: string;
 }
 
 // ── Report picker modal ──
@@ -1542,6 +1544,11 @@ export default function TongtianxiaoPage() {
                           <div className="flex items-center gap-1.5 shrink-0 font-mono text-[11px] text-muted-foreground/60 px-2">
                             <RefreshCw className="w-3 h-3 shrink-0" />
                             <span>{msg.content}</span>
+                            {msg.id && msg.createdAt && (
+                              <span className="text-muted-foreground/40">
+                                · {new Date(msg.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}
+                              </span>
+                            )}
                           </div>
                           <div className="flex-1 h-px bg-border/50" />
                         </div>
@@ -1565,6 +1572,11 @@ export default function TongtianxiaoPage() {
                         <span>
                           <MarkdownContent content={msg.content} />
                         </span>
+                        {msg.id && msg.createdAt && (
+                          <span className="shrink-0 text-[10px] opacity-50 ml-1">
+                            {new Date(msg.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}
+                          </span>
+                        )}
                       </div>
                       )
                     ) : (

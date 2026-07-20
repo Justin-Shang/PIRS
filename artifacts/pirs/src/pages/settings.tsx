@@ -592,6 +592,28 @@ export default function SettingsPage() {
     }
   };
 
+  const handleWikiUrlBlur = async () => {
+    const url = hermes.wiki_url.trim();
+    if (!url) return;
+    // Skip probe if format is invalid
+    try { new URL(url); } catch { return; }
+    setWikiUrlProbing(true);
+    setWikiUrlProbeResult(null);
+    try {
+      const resp = await fetch('/api/settings/url-probe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      });
+      const data = await resp.json();
+      setWikiUrlProbeResult(data);
+    } catch (e) {
+      setWikiUrlProbeResult({ ok: false, error: String(e) });
+    } finally {
+      setWikiUrlProbing(false);
+    }
+  };
+
   const handleTestWikiConnectivity = async () => {
     const url = hermes.wiki_url.trim();
     if (!url) return;
@@ -988,6 +1010,7 @@ export default function SettingsPage() {
                   setWikiUrlProbeResult(null);
                   if (hermesErrors.wiki_url) setHermesErrors(prev => ({ ...prev, wiki_url: undefined }));
                 }}
+                onBlur={handleWikiUrlBlur}
                 className={`w-full bg-background border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary pr-8 ${hermesErrors.wiki_url ? 'border-destructive' : 'border-border'}`}
                 placeholder="https://your-wiki.example.com/api/pages"
               />

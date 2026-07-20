@@ -439,6 +439,37 @@ router.patch("/tongtianxiao/conversations/:id", async (req: Request, res: Expres
   }
 });
 
+// POST /tongtianxiao/conversations/:id/research-complete — persist a "research done" system message
+router.post("/tongtianxiao/conversations/:id/research-complete", async (req: Request, res: ExpressResponse): Promise<void> => {
+  const id = String(req.params.id);
+  try {
+    const [conv] = await db
+      .select({ id: hermesConversationsTable.id })
+      .from(hermesConversationsTable)
+      .where(eq(hermesConversationsTable.id, id));
+    if (!conv) {
+      res.status(404).json({ error: "Conversation not found" });
+      return;
+    }
+
+    const { stockName, stockCode } = req.body as { stockName?: string; stockCode?: string };
+    const stockLabel = stockName
+      ? `${stockName}（${stockCode || ""}）`
+      : (stockCode || "该股票");
+
+    const content = `已完成 ${stockLabel} 的研究并关联到本次对话`;
+    const [msg] = await db
+      .insert(hermesMessagesTable)
+      .values({ conversationId: id, role: "system", content })
+      .returning();
+
+    res.status(201).json({ id: msg.id, content });
+  } catch (err) {
+    logger.error({ err }, "Failed to persist research-complete message");
+    res.status(500).json({ error: "Failed to persist message" });
+  }
+});
+
 // GET /tongtianxiao/conversations/:id — get single conversation (for report banner)
 router.get("/tongtianxiao/conversations/:id", async (req: Request, res: ExpressResponse): Promise<void> => {
   const id = String(req.params.id);

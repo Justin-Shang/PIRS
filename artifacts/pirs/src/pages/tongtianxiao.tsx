@@ -601,10 +601,16 @@ export default function TongtianxiaoPage() {
     ])
       .then(([msgs, conv]) => {
         const baseMessages: Message[] = Array.isArray(msgs)
-          ? msgs.map((m: Message) =>
-              // Persisted system messages (role=system with an id) are report-switch events
-              m.role === 'system' && m.id ? { ...m, systemKind: 'report-switch' as const } : m
-            )
+          ? msgs.map((m: Message) => {
+              if (m.role === 'system' && m.id) {
+                // Distinguish persisted system message types by content prefix
+                if (typeof m.content === 'string' && m.content.startsWith('已完成') && m.content.includes('的研究并关联')) {
+                  return { ...m, systemKind: 'research-done' as const };
+                }
+                return { ...m, systemKind: 'report-switch' as const };
+              }
+              return m;
+            })
           : [];
         // Re-inject ephemeral notices for any pending/error research items tied to this conversation
         // (they are lost on page refresh since they're not persisted to the DB)
@@ -720,10 +726,32 @@ export default function TongtianxiaoPage() {
                 // best effort
               }
             }
-            // Update ephemeral notice to "completed" (visible in the conversation it was triggered from)
+            // Persist a system message to DB so it survives page refresh
+            let persistedId: string | undefined;
+            if (convId) {
+              try {
+                const pm = await apiFetch(`/tongtianxiao/conversations/${convId}/research-complete`, {
+                  method: 'POST',
+                  body: JSON.stringify({ stockName: item.stockName, stockCode: item.code }),
+                });
+                if (pm.ok) {
+                  const pmd = await pm.json();
+                  persistedId = pmd.id;
+                }
+              } catch {
+                // best effort — ephemeral bubble remains as fallback
+              }
+            }
+            // Replace ephemeral notice with persisted message (or update content if persist failed)
             setMessages(prev => prev.map(m =>
               m.id === item.noticeId
-                ? { ...m, content: `**${item.code}** 研究已完成，报告已自动关联到本次对话`, systemKind: 'research-done' as const }
+                ? {
+                    ...m,
+                    // Use persisted DB id so it won't be re-injected as ephemeral on reload
+                    ...(persistedId ? { id: persistedId } : {}),
+                    content: `**${item.code}** 研究已完成，报告已自动关联到本次对话`,
+                    systemKind: 'research-done' as const,
+                  }
                 : m
             ));
             // Mark as completed (keeps global banner visible) instead of removing

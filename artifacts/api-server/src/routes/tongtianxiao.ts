@@ -69,6 +69,17 @@ function buildSessionKey(tenantId: string, userId: string, conversationId: strin
   return `tongtianxiao:web:${tenantId}:${userId}:${conversationId}`;
 }
 
+/**
+ * Rotate a session key by appending (or replacing) a `:r<uuid8>` suffix.
+ * This forces Hermes to treat the conversation as a brand-new session,
+ * busting any server-side cache keyed on the old session string.
+ */
+function rotateSessionKey(currentKey: string): string {
+  // Strip any existing rotation suffix before appending a fresh one
+  const base = currentKey.replace(/:r[0-9a-f]{8}$/, "");
+  return `${base}:r${uuidv4().slice(0, 8)}`;
+}
+
 function buildHermesHeaders(hc: HermesConfig, sessionKey: string): Record<string, string> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -364,6 +375,25 @@ router.patch("/tongtianxiao/conversations/:id", async (req: Request, res: Expres
       }
     }
 
+    // If reportId is actually changing, rotate the Hermes session key so the
+    // server-side session cache is busted. Without this, Hermes may still serve
+    // the old report context even though we inject a fresh system message.
+    const reportIsChanging = "reportId" in req.body && resolvedReportId !== conv.reportId;
+    let newSessionKey = conv.hermesSessionKey;
+    if (reportIsChanging) {
+      newSessionKey = rotateSessionKey(conv.hermesSessionKey);
+      logger.info(
+        {
+          conversationId: id,
+          oldReportId: conv.reportId,
+          newReportId: resolvedReportId,
+          oldSessionKey: conv.hermesSessionKey,
+          newSessionKey,
+        },
+        "Rotated Hermes session key on report switch to bust server-side cache"
+      );
+    }
+
     const [updated] = await db
       .update(hermesConversationsTable)
       .set({
@@ -376,6 +406,8 @@ router.patch("/tongtianxiao/conversations/:id", async (req: Request, res: Expres
         // from the previous report's conversation chain. Without this, Hermes may
         // still have the old report cached server-side via previous_response_id.
         lastResponseId: null,
+        // Use the rotated session key (or unchanged key if report didn't change)
+        hermesSessionKey: newSessionKey,
         updatedAt: new Date(),
       })
       .where(eq(hermesConversationsTable.id, id))
@@ -470,24 +502,28 @@ router.post("/tongtianxiao/conversations/:id/stream", async (req: Request, res: 
     return;
   }
 
-  // Always rebuild session key from current config's tenant_id so that
-  // config changes (e.g. tenant_id update) never silently break an existing
-  // conversation. Conversation continuity is maintained via previous_response_id,
-  // not the session key, so it's safe to refresh the key here.
+  // Verify the stored session key is still consistent with the current config's
+  // tenant_id. If tenant_id changed the stored key will no longer start with the
+  // canonical base, so we rebuild it. We deliberately preserve any `:r<nonce>`
+  // rotation suffix that was appended by a report-switch (PATCH) — that suffix
+  // forces Hermes to treat the conversation as a new session and must not be
+  // stripped here.
   const userId = "default_user";
-  const freshSessionKey = buildSessionKey(hc.tenant_id, userId, conversationId);
-  if (freshSessionKey !== conv.hermesSessionKey) {
+  const canonicalBase = buildSessionKey(hc.tenant_id, userId, conversationId);
+  if (!conv.hermesSessionKey.startsWith(canonicalBase)) {
+    // tenant_id changed (or legacy key format) — rebuild from scratch
     logger.info(
-      { conversationId, oldKey: conv.hermesSessionKey, newKey: freshSessionKey },
-      "Hermes session key refreshed due to config change"
+      { conversationId, oldKey: conv.hermesSessionKey, newKey: canonicalBase },
+      "Hermes session key rebuilt due to tenant_id/config change"
     );
     await db
       .update(hermesConversationsTable)
-      .set({ hermesSessionKey: freshSessionKey })
+      .set({ hermesSessionKey: canonicalBase })
       .where(eq(hermesConversationsTable.id, conversationId));
-    // Use the fresh key for this request
-    conv.hermesSessionKey = freshSessionKey;
+    conv.hermesSessionKey = canonicalBase;
   }
+  // else: stored key already matches canonical base (may carry a rotation suffix
+  // from a recent report switch — leave it intact so the new session is used).
 
   // Persist user message
   await db.insert(hermesMessagesTable).values({
@@ -864,6 +900,45 @@ router.post("/tongtianxiao/conversations/:id/stream", async (req: Request, res: 
     clearInterval(heartbeat);
     activeStreams.delete(conversationId);
     activeRunIds.delete(conversationId);
+  }
+});
+
+// POST /tongtianxiao/conversations/:id/reset-session — force a new Hermes session (busts server-side cache)
+router.post("/tongtianxiao/conversations/:id/reset-session", async (req: Request, res: ExpressResponse): Promise<void> => {
+  const id = String(req.params.id);
+  try {
+    const [conv] = await db
+      .select()
+      .from(hermesConversationsTable)
+      .where(eq(hermesConversationsTable.id, id));
+    if (!conv) {
+      res.status(404).json({ error: "Conversation not found" });
+      return;
+    }
+
+    const newSessionKey = rotateSessionKey(conv.hermesSessionKey);
+
+    await db
+      .update(hermesConversationsTable)
+      .set({
+        hermesSessionKey: newSessionKey,
+        // Clear response chain so Hermes doesn't pull old cached context
+        lastResponseId: null,
+        // Force re-injection of current report context on next turn
+        reportContextInjected: false,
+        updatedAt: new Date(),
+      })
+      .where(eq(hermesConversationsTable.id, id));
+
+    logger.info(
+      { conversationId: id, oldKey: conv.hermesSessionKey, newKey: newSessionKey },
+      "Hermes session manually reset via reset-session endpoint"
+    );
+
+    res.json({ ok: true, newSessionKey });
+  } catch (err) {
+    logger.error({ err }, "Failed to reset session");
+    res.status(500).json({ error: "Failed to reset session" });
   }
 });
 

@@ -550,6 +550,8 @@ export default function TongtianxiaoPage() {
   const [loadingReports, setLoadingReports] = useState(false);
   const [pendingResearch, setPendingResearch] = useState<PendingResearch[]>(() => loadPendingResearchFromStorage());
   const [bannerExpanded, setBannerExpanded] = useState(false);
+  const [reportSwitchNotice, setReportSwitchNotice] = useState<string | null>(null);
+  const reportSwitchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const readerRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null);
   const pendingResearchRef = useRef<PendingResearch[]>([]);
@@ -660,6 +662,16 @@ export default function TongtianxiaoPage() {
   useEffect(() => {
     savePendingResearchToStorage(pendingResearch);
   }, [pendingResearch]);
+
+  // Auto-dismiss the report-switch notice after 3 seconds
+  useEffect(() => {
+    if (!reportSwitchNotice) return;
+    if (reportSwitchTimerRef.current) clearTimeout(reportSwitchTimerRef.current);
+    reportSwitchTimerRef.current = setTimeout(() => setReportSwitchNotice(null), 3000);
+    return () => {
+      if (reportSwitchTimerRef.current) clearTimeout(reportSwitchTimerRef.current);
+    };
+  }, [reportSwitchNotice]);
 
   // Poll for pending research completion and auto-link to conversation
   const hasActivePending = pendingResearch.some(r => !r.status || r.status === 'pending');
@@ -839,6 +851,15 @@ export default function TongtianxiaoPage() {
         } : prev);
         // Also refresh the sidebar so stock badge updates
         loadConversations();
+        // Show transient notice confirming the switch
+        if (report) {
+          const label = report.stockName
+            ? `${report.stockName}（${report.code}）`
+            : report.code;
+          setReportSwitchNotice(`已切换至 ${label}，下一条消息将基于新报告上下文`);
+        } else {
+          setReportSwitchNotice('已解除报告关联，下一条消息将不再基于报告上下文');
+        }
       } catch (err) {
         console.error('Failed to switch report', err);
       }
@@ -1318,6 +1339,21 @@ export default function TongtianxiaoPage() {
                 </>
               )}
             </div>
+
+            {/* Report-switch transient notice (auto-dismisses after 3 s) */}
+            {reportSwitchNotice && (
+              <div className="border-b border-primary/40 bg-primary/10 px-4 py-2 flex items-center gap-2.5 shrink-0 animate-in fade-in slide-in-from-top-1 duration-200">
+                <RefreshCw className="w-3.5 h-3.5 text-primary shrink-0" />
+                <span className="flex-1 font-mono text-xs text-primary">{reportSwitchNotice}</span>
+                <button
+                  onClick={() => setReportSwitchNotice(null)}
+                  className="text-muted-foreground hover:text-foreground shrink-0"
+                  title="关闭"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            )}
 
             {/* Research in-progress / error banners — collapsible when > 2 pending items */}
             {(() => {

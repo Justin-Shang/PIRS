@@ -1768,6 +1768,15 @@ export default function TongtianxiaoPage() {
                           ) : null}
                         </div>
                       )}
+
+                      {/* Timestamp — only for persisted messages (have id + createdAt), never during streaming */}
+                      {msg.id && msg.createdAt && !msg.streaming && (
+                        <div className={`mt-1 font-mono text-[10px] text-muted-foreground/40 ${
+                          msg.role === 'user' ? 'text-right' : 'text-left'
+                        }`}>
+                          {new Date(msg.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}
+                        </div>
+                      )}
                     </div>
                     )}
                   </div>

@@ -125,6 +125,51 @@ router.put("/settings", async (req, res): Promise<void> => {
   res.json(await formatSettings(updated));
 });
 
+// Lightweight URL reachability probe (DNS + TCP level, no auth)
+// Used by the frontend onBlur to give early feedback before saving.
+router.post("/settings/url-probe", async (req, res): Promise<void> => {
+  const { url } = req.body as { url?: string };
+  if (!url || typeof url !== "string") {
+    res.status(400).json({ ok: false, error: "缺少 url 参数" });
+    return;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(url.trim());
+  } catch {
+    res.status(400).json({ ok: false, error: "URL 格式无效" });
+    return;
+  }
+
+  // Only probe http/https
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    res.status(400).json({ ok: false, error: "仅支持 http/https" });
+    return;
+  }
+
+  const start = Date.now();
+  try {
+    const response = await fetch(parsed.toString(), {
+      method: "HEAD",
+      signal: AbortSignal.timeout(5000),
+    });
+    const latency = Date.now() - start;
+    // Any HTTP response (even 4xx/5xx) means the host is reachable
+    res.json({ ok: true, latency_ms: latency, status: response.status });
+  } catch (err: unknown) {
+    const latency = Date.now() - start;
+    const msg = err instanceof Error ? err.message : String(err);
+    // Distinguish DNS/network failure from timeout
+    const isTimeout = msg.includes("timeout") || msg.includes("abort") || msg.toLowerCase().includes("timed out");
+    res.json({
+      ok: false,
+      latency_ms: latency,
+      error: isTimeout ? "连接超时（5s），请检查地址或网络" : `无法连接：${msg}`,
+    });
+  }
+});
+
 // Test connection to Hermes endpoint
 router.post("/settings/hermes/test", async (_req, res): Promise<void> => {
   const [s] = await db.select().from(settingsTable).where(eq(settingsTable.id, "default"));

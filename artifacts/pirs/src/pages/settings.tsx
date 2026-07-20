@@ -395,6 +395,8 @@ export default function SettingsPage() {
   const [testResult, setTestResult] = useState<TestResult>(null);
   const [testing, setTesting] = useState(false);
   const [hermesErrors, setHermesErrors] = useState<{ endpoint_url?: string; auth_token?: string; wiki_url?: string }>({});
+  const [endpointProbing, setEndpointProbing] = useState(false);
+  const [endpointProbeResult, setEndpointProbeResult] = useState<{ ok: boolean; latency_ms?: number; error?: string } | null>(null);
 
   // Wiki config (stored inside hermesConfig JSON)
   const [wikiTokenEditing, setWikiTokenEditing] = useState(false);
@@ -561,6 +563,28 @@ export default function SettingsPage() {
       setTestResult({ ok: false, error: String(e) });
     } finally {
       setTesting(false);
+    }
+  };
+
+  const handleEndpointUrlBlur = async () => {
+    const url = hermes.endpoint_url.trim();
+    if (!url) return;
+    // Skip probe if format is already invalid (validateHermes will catch it)
+    try { new URL(url); } catch { return; }
+    setEndpointProbing(true);
+    setEndpointProbeResult(null);
+    try {
+      const resp = await fetch('/api/settings/url-probe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      });
+      const data = await resp.json();
+      setEndpointProbeResult(data);
+    } catch (e) {
+      setEndpointProbeResult({ ok: false, error: String(e) });
+    } finally {
+      setEndpointProbing(false);
     }
   };
 
@@ -737,20 +761,37 @@ export default function SettingsPage() {
           {/* Endpoint URL */}
           <div>
             <label className="text-[10px] font-mono text-muted-foreground uppercase block mb-1">Agent 端点 URL *</label>
-            <input
-              value={hermes.endpoint_url}
-              onChange={e => {
-                setHermes(h => ({ ...h, endpoint_url: e.target.value }));
-                setHermesDirty(true);
-                setTestResult(null);
-                if (hermesErrors.endpoint_url) setHermesErrors(err => ({ ...err, endpoint_url: undefined }));
-              }}
-              className={`w-full bg-background border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary ${hermesErrors.endpoint_url ? 'border-destructive' : 'border-border'}`}
-              placeholder="https://your-hermes.example.com"
-            />
+            <div className="relative">
+              <input
+                value={hermes.endpoint_url}
+                onChange={e => {
+                  setHermes(h => ({ ...h, endpoint_url: e.target.value }));
+                  setHermesDirty(true);
+                  setTestResult(null);
+                  setEndpointProbeResult(null);
+                  if (hermesErrors.endpoint_url) setHermesErrors(err => ({ ...err, endpoint_url: undefined }));
+                }}
+                onBlur={handleEndpointUrlBlur}
+                className={`w-full bg-background border px-3 py-2 font-mono text-sm focus:outline-none focus:border-primary pr-8 ${hermesErrors.endpoint_url ? 'border-destructive' : 'border-border'}`}
+                placeholder="https://your-hermes.example.com"
+              />
+              {endpointProbing && (
+                <Loader2 className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 animate-spin text-muted-foreground" />
+              )}
+              {!endpointProbing && endpointProbeResult?.ok && (
+                <CheckCircle2 className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-green-500" />
+              )}
+              {!endpointProbing && endpointProbeResult && !endpointProbeResult.ok && (
+                <XCircle className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-amber-500" />
+              )}
+            </div>
             {hermesErrors.endpoint_url
               ? <p className="text-[10px] text-destructive mt-1 font-mono">{hermesErrors.endpoint_url}</p>
-              : <p className="text-[10px] text-muted-foreground mt-1">PIRS 会向此地址发 POST 请求，路径约定见文档</p>
+              : endpointProbeResult && !endpointProbeResult.ok
+                ? <p className="text-[10px] text-amber-500 mt-1 font-mono">⚠ 地址探测失败（{endpointProbeResult.error}）— 仍可保存，但请确认地址可访问</p>
+                : endpointProbeResult?.ok
+                  ? <p className="text-[10px] text-green-500 mt-1 font-mono">✓ 地址可达 · 延迟 {endpointProbeResult.latency_ms}ms</p>
+                  : <p className="text-[10px] text-muted-foreground mt-1">PIRS 会向此地址发 POST 请求，路径约定见文档</p>
             }
           </div>
 

@@ -961,12 +961,18 @@ router.post("/tongtianxiao/conversations/:id/reset-session", async (req: Request
       })
       .where(eq(hermesConversationsTable.id, id));
 
+    // Persist a system message so the reset event is visible in message history after refresh
+    const [resetMsg] = await db
+      .insert(hermesMessagesTable)
+      .values({ conversationId: id, role: "system", content: "会话已手动重置" })
+      .returning();
+
     logger.info(
       { conversationId: id, oldKey: conv.hermesSessionKey, newKey: newSessionKey },
       "Hermes session manually reset via reset-session endpoint"
     );
 
-    res.json({ ok: true, newSessionKey });
+    res.json({ ok: true, newSessionKey, messageId: resetMsg.id });
   } catch (err) {
     logger.error({ err }, "Failed to reset session");
     res.status(500).json({ error: "Failed to reset session" });

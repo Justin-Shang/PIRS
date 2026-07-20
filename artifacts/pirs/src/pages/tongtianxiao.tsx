@@ -6,7 +6,7 @@ import { useResearchBadge } from '@/context/ResearchBadgeContext';
 import {
   Bot, Plus, Send, Square, MessageSquare, Loader2,
   ChevronDown, ChevronRight, Wrench, CheckCircle2, Clock,
-  FileText, X, Search, ExternalLink, RefreshCw, Microscope,
+  FileText, X, Search, ExternalLink, RefreshCw, Microscope, RotateCcw, MoreHorizontal,
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
@@ -61,7 +61,7 @@ interface Message {
   streaming?: boolean;
   toolCalls?: ToolCall[];
   /** Discriminates ephemeral system notice bubbles (not persisted to DB) */
-  systemKind?: 'research-pending' | 'research-done' | 'research-error' | 'report-switch';
+  systemKind?: 'research-pending' | 'research-done' | 'research-error' | 'report-switch' | 'session-reset';
   /** ISO timestamp from DB — only present on persisted messages */
   createdAt?: string;
 }
@@ -553,6 +553,9 @@ export default function TongtianxiaoPage() {
   const [pendingResearch, setPendingResearch] = useState<PendingResearch[]>(() => loadPendingResearchFromStorage());
   const [bannerExpanded, setBannerExpanded] = useState(false);
   const [reportSwitchNotice, setReportSwitchNotice] = useState<string | null>(null);
+  const [resetSessionLoading, setResetSessionLoading] = useState(false);
+  const [showSettingsMenu, setShowSettingsMenu] = useState(false);
+  const settingsMenuRef = useRef<HTMLDivElement>(null);
   const reportSwitchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const readerRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null);
@@ -608,6 +611,9 @@ export default function TongtianxiaoPage() {
                 // Distinguish persisted system message types by content prefix
                 if (typeof m.content === 'string' && m.content.startsWith('已完成') && m.content.includes('的研究并关联')) {
                   return { ...m, systemKind: 'research-done' as const };
+                }
+                if (typeof m.content === 'string' && m.content === '会话已手动重置') {
+                  return { ...m, systemKind: 'session-reset' as const };
                 }
                 return { ...m, systemKind: 'report-switch' as const };
               }
@@ -685,6 +691,43 @@ export default function TongtianxiaoPage() {
   useEffect(() => {
     savePendingResearchToStorage(pendingResearch);
   }, [pendingResearch]);
+
+  // Close settings menu when clicking outside
+  useEffect(() => {
+    if (!showSettingsMenu) return;
+    const handler = (e: MouseEvent) => {
+      if (settingsMenuRef.current && !settingsMenuRef.current.contains(e.target as Node)) {
+        setShowSettingsMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [showSettingsMenu]);
+
+  // Reset the Hermes session (busts server-side cache, re-injects report context on next turn)
+  const handleResetSession = useCallback(async () => {
+    if (!activeId || resetSessionLoading) return;
+    setResetSessionLoading(true);
+    try {
+      const r = await apiFetch(`/tongtianxiao/conversations/${activeId}/reset-session`, { method: 'POST' });
+      if (!r.ok) throw new Error('reset-session API error');
+      const data: { ok: boolean; messageId?: string } = await r.json();
+      // Append a system message bubble; use the persisted DB ID when available
+      setMessages(prev => [
+        ...prev,
+        {
+          ...(data.messageId ? { id: data.messageId } : {}),
+          role: 'system' as const,
+          content: '会话已手动重置',
+          systemKind: 'session-reset' as const,
+        },
+      ]);
+    } catch {
+      // best effort — silently ignore
+    } finally {
+      setResetSessionLoading(false);
+    }
+  }, [activeId, resetSessionLoading]);
 
   // Auto-dismiss the report-switch notice after 3 seconds
   useEffect(() => {
@@ -1349,6 +1392,39 @@ export default function TongtianxiaoPage() {
           </div>
         ) : (
           <>
+            {/* ── Conversation header bar with settings menu ── */}
+            <div className="border-b border-border px-4 py-2.5 flex items-center gap-2 shrink-0 bg-card">
+              <MessageSquare className="w-3.5 h-3.5 text-muted-foreground/50 shrink-0" />
+              <span className="flex-1 font-mono text-xs font-medium text-foreground truncate">
+                {activeConv?.title || '对话'}
+              </span>
+              {/* Settings "..." dropdown */}
+              <div className="relative shrink-0" ref={settingsMenuRef}>
+                <button
+                  onClick={() => setShowSettingsMenu(v => !v)}
+                  className="p-1 text-muted-foreground hover:text-foreground transition-colors rounded"
+                  title="对话设置"
+                >
+                  <MoreHorizontal className="w-4 h-4" />
+                </button>
+                {showSettingsMenu && (
+                  <div className="absolute right-0 top-full mt-1 z-50 min-w-[160px] bg-card border border-border shadow-lg py-1">
+                    <button
+                      onClick={() => { setShowSettingsMenu(false); handleResetSession(); }}
+                      disabled={resetSessionLoading}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-left font-mono text-xs text-foreground hover:bg-muted/60 disabled:opacity-40 transition-colors"
+                      title="清除 AI 的旧记忆，重新注入当前报告上下文"
+                    >
+                      {resetSessionLoading
+                        ? <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
+                        : <RotateCcw className="w-3.5 h-3.5 shrink-0" />}
+                      重置会话
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
             {/* Report context banner */}
             <div className="border-b border-border bg-primary/5 px-4 py-2 flex items-center gap-3 shrink-0 min-h-[40px]">
               <FileText className="w-3.5 h-3.5 text-primary/50 shrink-0" />
@@ -1537,12 +1613,14 @@ export default function TongtianxiaoPage() {
                   >
                     {/* ── System notice bubble ── */}
                     {msg.role === 'system' ? (
-                      msg.systemKind === 'report-switch' ? (
-                        /* Report-switch: full-width gray divider bar */
+                      (msg.systemKind === 'report-switch' || msg.systemKind === 'session-reset') ? (
+                        /* Report-switch / session-reset: full-width gray divider bar */
                         <div className="flex items-center gap-3 w-full px-2">
                           <div className="flex-1 h-px bg-border/50" />
                           <div className="flex items-center gap-1.5 shrink-0 font-mono text-[11px] text-muted-foreground/60 px-2">
-                            <RefreshCw className="w-3 h-3 shrink-0" />
+                            {msg.systemKind === 'session-reset'
+                              ? <RotateCcw className="w-3 h-3 shrink-0" />
+                              : <RefreshCw className="w-3 h-3 shrink-0" />}
                             <span>{msg.content}</span>
                             {msg.id && msg.createdAt && (
                               <span className="text-muted-foreground/40">

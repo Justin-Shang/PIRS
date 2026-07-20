@@ -29,7 +29,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
   const { signOut } = useClerk();
   const { user } = useUser();
-  const { badgeCount } = useResearchBadge();
+  const { badgeCount, pendingCount } = useResearchBadge();
 
   return (
     <div className="flex h-screen w-full bg-background overflow-hidden text-sm">
@@ -45,7 +45,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <div className="flex-1 overflow-y-auto py-4 px-3 flex flex-col gap-1">
           {NAV_ITEMS.map((item) => {
             const isActive = location === item.href || (item.href !== '/' && location.startsWith(item.href));
-            const showBadge = item.href === '/tongtianxiao' && badgeCount > 0;
+            const isTongtianxiao = item.href === '/tongtianxiao';
+            const showCompletedBadge = isTongtianxiao && badgeCount > 0;
+            const showPendingBadge = isTongtianxiao && pendingCount > 0;
             return (
               <Link 
                 key={item.href} 
@@ -58,9 +60,32 @@ export function Shell({ children }: { children: React.ReactNode }) {
               >
                 <item.icon className="w-4 h-4 shrink-0" />
                 <span className="font-medium flex-1">{item.label}</span>
-                {showBadge && (
-                  <span className="ml-auto shrink-0 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-primary text-primary-foreground font-mono font-bold text-[10px] leading-none">
-                    {badgeCount > 9 ? '9+' : badgeCount}
+                {(showCompletedBadge || showPendingBadge) && (
+                  <span className="ml-auto flex items-center gap-1 shrink-0">
+                    {showPendingBadge && (
+                      <span
+                        title={`${pendingCount} 研究进行中`}
+                        className="w-[18px] h-[18px] flex items-center justify-center"
+                      >
+                        <span
+                          className="w-[14px] h-[14px] rounded-full animate-spin"
+                          style={{
+                            border: '2px solid',
+                            borderColor: 'rgb(251 191 36 / 0.25)',
+                            borderTopColor: 'rgb(251 191 36)',
+                            animationDuration: '0.9s',
+                          }}
+                        />
+                      </span>
+                    )}
+                    {showCompletedBadge && (
+                      <span
+                        title={`${badgeCount} 研究已完成`}
+                        className="min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-primary text-primary-foreground font-mono font-bold text-[10px] leading-none"
+                      >
+                        {badgeCount > 9 ? '9+' : badgeCount}
+                      </span>
+                    )}
                   </span>
                 )}
               </Link>

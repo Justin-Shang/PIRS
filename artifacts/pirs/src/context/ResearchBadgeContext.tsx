@@ -16,39 +16,46 @@ interface PendingResearchItem {
 interface ResearchBadgeContextValue {
   /** Number of completed research items not yet seen by the user */
   badgeCount: number;
+  /** Number of research items currently in progress (pending) */
+  pendingCount: number;
   /** Call when the user visits the Tongtianxiao page to dismiss the badge */
   clearBadge: () => void;
 }
 
 const ResearchBadgeContext = createContext<ResearchBadgeContextValue>({
   badgeCount: 0,
+  pendingCount: 0,
   clearBadge: () => {},
 });
 
-function readBadgeCount(): number {
+function readCounts(): { badgeCount: number; pendingCount: number } {
   try {
     const raw = localStorage.getItem(PENDING_RESEARCH_KEY);
-    if (!raw) return 0;
+    if (!raw) return { badgeCount: 0, pendingCount: 0 };
     const items: PendingResearchItem[] = JSON.parse(raw);
     const clearedAt = Number(localStorage.getItem(BADGE_CLEARED_KEY) ?? '0');
     const now = Date.now();
-    return items.filter(item =>
+    const badgeCount = items.filter(item =>
       item.status === 'completed' &&
       item.completedAt !== undefined &&
       item.completedAt > clearedAt &&
       (now - item.completedAt) < COMPLETED_TTL_MS
     ).length;
+    const pendingCount = items.filter(item =>
+      !item.status || item.status === 'pending'
+    ).length;
+    return { badgeCount, pendingCount };
   } catch {
-    return 0;
+    return { badgeCount: 0, pendingCount: 0 };
   }
 }
 
 export function ResearchBadgeProvider({ children }: { children: React.ReactNode }) {
-  const [badgeCount, setBadgeCount] = useState<number>(() => readBadgeCount());
+  const [counts, setCounts] = useState<{ badgeCount: number; pendingCount: number }>(() => readCounts());
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const refresh = useCallback(() => {
-    setBadgeCount(readBadgeCount());
+    setCounts(readCounts());
   }, []);
 
   useEffect(() => {
@@ -67,11 +74,11 @@ export function ResearchBadgeProvider({ children }: { children: React.ReactNode 
 
   const clearBadge = useCallback(() => {
     localStorage.setItem(BADGE_CLEARED_KEY, String(Date.now()));
-    setBadgeCount(0);
+    setCounts(prev => ({ ...prev, badgeCount: 0 }));
   }, []);
 
   return (
-    <ResearchBadgeContext.Provider value={{ badgeCount, clearBadge }}>
+    <ResearchBadgeContext.Provider value={{ badgeCount: counts.badgeCount, pendingCount: counts.pendingCount, clearBadge }}>
       {children}
     </ResearchBadgeContext.Provider>
   );

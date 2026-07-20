@@ -439,7 +439,37 @@ router.patch("/tongtianxiao/conversations/:id", async (req: Request, res: Expres
   }
 });
 
+// POST /tongtianxiao/conversations/:id/research-pending — persist a "research triggered" system message
+router.post("/tongtianxiao/conversations/:id/research-pending", async (req: Request, res: ExpressResponse): Promise<void> => {
+  const id = String(req.params.id);
+  try {
+    const [conv] = await db
+      .select({ id: hermesConversationsTable.id })
+      .from(hermesConversationsTable)
+      .where(eq(hermesConversationsTable.id, id));
+    if (!conv) {
+      res.status(404).json({ error: "Conversation not found" });
+      return;
+    }
+
+    const { stockCode, stockName } = req.body as { stockCode?: string; stockName?: string };
+    const codeLabel = stockCode || "该股票";
+    const content = `已触发 **${codeLabel}** 的研究分析，预计 5 分钟完成，完成后将自动关联到本次对话…`;
+    const [msg] = await db
+      .insert(hermesMessagesTable)
+      .values({ conversationId: id, role: "system", content })
+      .returning();
+
+    res.status(201).json({ id: msg.id, content });
+  } catch (err) {
+    logger.error({ err }, "Failed to persist research-pending message");
+    res.status(500).json({ error: "Failed to persist message" });
+  }
+});
+
 // POST /tongtianxiao/conversations/:id/research-complete — persist a "research done" system message
+// If pendingMessageId is provided, the existing pending message is updated in-place rather than
+// inserting a new row, keeping the timeline clean and enabling refresh-safe display.
 router.post("/tongtianxiao/conversations/:id/research-complete", async (req: Request, res: ExpressResponse): Promise<void> => {
   const id = String(req.params.id);
   try {
@@ -452,18 +482,35 @@ router.post("/tongtianxiao/conversations/:id/research-complete", async (req: Req
       return;
     }
 
-    const { stockName, stockCode } = req.body as { stockName?: string; stockCode?: string };
+    const { stockName, stockCode, pendingMessageId } = req.body as {
+      stockName?: string;
+      stockCode?: string;
+      pendingMessageId?: string;
+    };
     const stockLabel = stockName
       ? `${stockName}（${stockCode || ""}）`
       : (stockCode || "该股票");
 
     const content = `已完成 ${stockLabel} 的研究并关联到本次对话`;
-    const [msg] = await db
-      .insert(hermesMessagesTable)
-      .values({ conversationId: id, role: "system", content })
-      .returning();
 
-    res.status(201).json({ id: msg.id, content });
+    let msgId: string;
+    if (pendingMessageId) {
+      // Update the existing pending message in-place so the DB row survives as research-done
+      await db
+        .update(hermesMessagesTable)
+        .set({ content })
+        .where(eq(hermesMessagesTable.id, pendingMessageId));
+      msgId = pendingMessageId;
+    } else {
+      // Fallback: insert a new row (for callers that don't supply a pendingMessageId)
+      const [msg] = await db
+        .insert(hermesMessagesTable)
+        .values({ conversationId: id, role: "system", content })
+        .returning();
+      msgId = msg.id;
+    }
+
+    res.status(201).json({ id: msgId, content });
   } catch (err) {
     logger.error({ err }, "Failed to persist research-complete message");
     res.status(500).json({ error: "Failed to persist message" });

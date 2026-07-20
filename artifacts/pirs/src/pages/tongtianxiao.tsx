@@ -612,6 +612,9 @@ export default function TongtianxiaoPage() {
                 if (typeof m.content === 'string' && m.content.startsWith('已完成') && m.content.includes('的研究并关联')) {
                   return { ...m, systemKind: 'research-done' as const };
                 }
+                if (typeof m.content === 'string' && m.content.startsWith('已触发') && m.content.includes('的研究分析')) {
+                  return { ...m, systemKind: 'research-pending' as const };
+                }
                 if (typeof m.content === 'string' && m.content === '会话已手动重置') {
                   return { ...m, systemKind: 'session-reset' as const };
                 }
@@ -620,12 +623,29 @@ export default function TongtianxiaoPage() {
               return m;
             })
           : [];
-        // Re-inject ephemeral notices for any pending/error/completed research items tied to this conversation
-        // (they are lost on page refresh since they're not persisted to the DB)
+
+        // IDs already present from DB — used to avoid double-rendering persisted notices
+        const baseMessageIds = new Set(baseMessages.map(m => m.id).filter(Boolean));
+
+        // Re-inject ephemeral notices for any pending/error/completed research items tied to this
+        // conversation that are NOT already represented by a persisted DB message. Items whose
+        // noticeId matches a DB message are already rendered via baseMessages (pending or done),
+        // EXCEPT for error items whose DB message still shows the original pending content — those
+        // must override the DB row so the user sees the error state.
         const now = Date.now();
+        const errorOverrideIds = new Set<string>();
         const restored = pendingResearchRef.current.filter(item => {
           if (item.conversationId !== activeId) return false;
-          if (!item.status || item.status === 'pending' || item.status === 'error') return true;
+          if (item.status === 'error') {
+            if (item.noticeId && baseMessageIds.has(item.noticeId)) {
+              // Override the DB pending row with the error version
+              errorOverrideIds.add(item.noticeId);
+            }
+            return true;
+          }
+          // For pending/completed: skip if the DB already has the message (avoids duplicates)
+          if (item.noticeId && baseMessageIds.has(item.noticeId)) return false;
+          if (!item.status || item.status === 'pending') return true;
           // completed items: restore within 24-hour TTL
           if (item.status === 'completed') {
             return item.completedAt ? (now - item.completedAt) < COMPLETED_RESEARCH_TTL_MS : false;
@@ -658,7 +678,11 @@ export default function TongtianxiaoPage() {
             systemKind: 'research-pending' as const,
           };
         });
-        setMessages([...baseMessages, ...notices]);
+        // Remove DB rows that are being replaced by error-state overrides
+        const effectiveBase = errorOverrideIds.size > 0
+          ? baseMessages.filter(m => !m.id || !errorOverrideIds.has(m.id))
+          : baseMessages;
+        setMessages([...effectiveBase, ...notices]);
         setActiveConv(conv as Conversation);
       })
       .catch(() => {
@@ -786,13 +810,19 @@ export default function TongtianxiaoPage() {
                 // best effort
               }
             }
-            // Persist a system message to DB so it survives page refresh
+            // Update (or insert) the system message in DB so it survives page refresh.
+            // Pass pendingMessageId so the backend updates the existing pending row in-place
+            // rather than inserting a new row — keeps the timeline clean.
             let persistedId: string | undefined;
             if (convId) {
               try {
                 const pm = await apiFetch(`/tongtianxiao/conversations/${convId}/research-complete`, {
                   method: 'POST',
-                  body: JSON.stringify({ stockName: item.stockName, stockCode: item.code }),
+                  body: JSON.stringify({
+                    stockName: item.stockName,
+                    stockCode: item.code,
+                    pendingMessageId: item.noticeId,
+                  }),
                 });
                 if (pm.ok) {
                   const pmd = await pm.json();
@@ -894,8 +924,25 @@ export default function TongtianxiaoPage() {
       if (!rr.ok) throw new Error('Research API error');
       const rd = await rr.json();
 
-      // Inject ephemeral system notice into the message list
-      const noticeId = `research-notice-${rd.id}`;
+      // Persist the pending notice to DB so it survives page refresh
+      // Fall back to a synthetic id if the API call fails (ephemeral-only mode)
+      let noticeId = `research-notice-${rd.id}`;
+      if (convId) {
+        try {
+          const pm = await apiFetch(`/tongtianxiao/conversations/${convId}/research-pending`, {
+            method: 'POST',
+            body: JSON.stringify({ stockCode: code, stockName: rd.stock_name }),
+          });
+          if (pm.ok) {
+            const pmd = await pm.json();
+            noticeId = pmd.id;
+          }
+        } catch {
+          // best effort — ephemeral-only fallback retains previous behaviour
+        }
+      }
+
+      // Inject system notice into the message list (uses DB id when available)
       setMessages(prev => [...prev, {
         id: noticeId,
         role: 'system',

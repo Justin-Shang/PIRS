@@ -381,11 +381,25 @@ router.patch("/tongtianxiao/conversations/:id", async (req: Request, res: Expres
       .where(eq(hermesConversationsTable.id, id))
       .returning();
 
+    // Persist a system message so the switch event is visible in the message history
+    const switchLabel = resolvedReportId
+      ? (stockName ? `${stockName}（${stockCode}）` : (stockCode || resolvedReportId))
+      : null;
+    const switchContent = switchLabel
+      ? `已切换关联报告：${switchLabel}`
+      : "已解除报告关联";
+    await db.insert(hermesMessagesTable).values({
+      conversationId: id,
+      role: "system",
+      content: switchContent,
+    });
+
     res.json({
       id: updated.id,
       reportId: updated.reportId,
       stockCode: updated.stockCode,
       stockName: updated.stockName,
+      switchMessage: switchContent,
     });
   } catch (err) {
     logger.error({ err }, "Failed to update conversation");

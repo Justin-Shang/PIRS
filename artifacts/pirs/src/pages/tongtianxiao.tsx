@@ -61,7 +61,7 @@ interface Message {
   streaming?: boolean;
   toolCalls?: ToolCall[];
   /** Discriminates ephemeral system notice bubbles (not persisted to DB) */
-  systemKind?: 'research-pending' | 'research-done' | 'research-error';
+  systemKind?: 'research-pending' | 'research-done' | 'research-error' | 'report-switch';
 }
 
 // ── Report picker modal ──
@@ -601,7 +601,10 @@ export default function TongtianxiaoPage() {
     ])
       .then(([msgs, conv]) => {
         const baseMessages: Message[] = Array.isArray(msgs)
-          ? msgs.filter((m: Message) => m.role !== 'system')
+          ? msgs.map((m: Message) =>
+              // Persisted system messages (role=system with an id) are report-switch events
+              m.role === 'system' && m.id ? { ...m, systemKind: 'report-switch' as const } : m
+            )
           : [];
         // Re-inject ephemeral notices for any pending research items tied to this conversation
         // (they are lost on page refresh since they're not persisted to the DB)
@@ -851,6 +854,14 @@ export default function TongtianxiaoPage() {
         } : prev);
         // Also refresh the sidebar so stock badge updates
         loadConversations();
+        // Optimistically inject the switch event as a persisted system message bubble
+        if (updated.switchMessage) {
+          setMessages(prev => [...prev, {
+            role: 'system' as const,
+            content: updated.switchMessage as string,
+            systemKind: 'report-switch' as const,
+          }]);
+        }
         // Show transient notice confirming the switch
         if (report) {
           const label = report.stockName
@@ -1489,7 +1500,9 @@ export default function TongtianxiaoPage() {
                           ? 'border-primary/30 bg-primary/5 text-primary/80'
                           : msg.systemKind === 'research-error'
                             ? 'border-destructive/30 bg-destructive/5 text-destructive/80'
-                            : 'border-border/50 bg-muted/30 text-muted-foreground'
+                            : msg.systemKind === 'report-switch'
+                              ? 'border-border/40 bg-muted/20 text-muted-foreground'
+                              : 'border-border/50 bg-muted/30 text-muted-foreground'
                       }`}>
                         {msg.systemKind === 'research-pending' && (
                           <Loader2 className="w-3 h-3 animate-spin shrink-0" />
@@ -1499,6 +1512,9 @@ export default function TongtianxiaoPage() {
                         )}
                         {msg.systemKind === 'research-error' && (
                           <X className="w-3 h-3 shrink-0" />
+                        )}
+                        {msg.systemKind === 'report-switch' && (
+                          <RefreshCw className="w-3 h-3 shrink-0" />
                         )}
                         <span>
                           <MarkdownContent content={msg.content} />

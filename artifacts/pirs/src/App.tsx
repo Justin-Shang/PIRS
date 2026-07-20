@@ -7,6 +7,7 @@ import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Route, Switch, Router as WouterRouter, Redirect, useLocation } from 'wouter';
 import { Shell } from '@/components/layout/Shell';
+import { ResearchBadgeProvider } from '@/context/ResearchBadgeContext';
 
 // Pages
 import Dashboard from '@/pages/dashboard';
@@ -177,12 +178,14 @@ function ClerkProviderWithRoutes() {
       <QueryClientProvider client={queryClient}>
         <ClerkQueryClientCacheInvalidator />
         <TooltipProvider>
-          <Switch>
-            <Route path="/sign-in/*?" component={SignInPage} />
-            <Route path="/sign-up/*?" component={SignUpPage} />
-            <Route component={HomeRedirect} />
-          </Switch>
-          <Toaster />
+          <ResearchBadgeProvider>
+            <Switch>
+              <Route path="/sign-in/*?" component={SignInPage} />
+              <Route path="/sign-up/*?" component={SignUpPage} />
+              <Route component={HomeRedirect} />
+            </Switch>
+            <Toaster />
+          </ResearchBadgeProvider>
         </TooltipProvider>
       </QueryClientProvider>
     </ClerkProvider>

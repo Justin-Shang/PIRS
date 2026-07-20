@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useAutoResize } from '@/hooks/useAutoResize';
 import { Link } from 'wouter';
+import { useResearchBadge } from '@/context/ResearchBadgeContext';
 import {
   Bot, Plus, Send, Square, MessageSquare, Loader2,
   ChevronDown, ChevronRight, Wrench, CheckCircle2, Clock,
@@ -524,6 +525,13 @@ function savePendingResearchToStorage(items: PendingResearch[]) {
 }
 
 export default function TongtianxiaoPage() {
+  const { clearBadge } = useResearchBadge();
+
+  // Clear the sidebar badge as soon as the user opens this page
+  useEffect(() => {
+    clearBadge();
+  }, [clearBadge]);
+
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [configErrorDetail, setConfigErrorDetail] = useState<string | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);

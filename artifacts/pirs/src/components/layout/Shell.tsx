@@ -11,6 +11,7 @@ import {
   BrainCircuit,
   LogOut,
 } from 'lucide-react';
+import { useResearchBadge } from '@/context/ResearchBadgeContext';
 
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
 
@@ -28,6 +29,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
   const { signOut } = useClerk();
   const { user } = useUser();
+  const { badgeCount } = useResearchBadge();
 
   return (
     <div className="flex h-screen w-full bg-background overflow-hidden text-sm">
@@ -43,6 +45,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <div className="flex-1 overflow-y-auto py-4 px-3 flex flex-col gap-1">
           {NAV_ITEMS.map((item) => {
             const isActive = location === item.href || (item.href !== '/' && location.startsWith(item.href));
+            const showBadge = item.href === '/tongtianxiao' && badgeCount > 0;
             return (
               <Link 
                 key={item.href} 
@@ -53,8 +56,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
                     : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
                 }`}
               >
-                <item.icon className="w-4 h-4" />
-                <span className="font-medium">{item.label}</span>
+                <item.icon className="w-4 h-4 shrink-0" />
+                <span className="font-medium flex-1">{item.label}</span>
+                {showBadge && (
+                  <span className="ml-auto shrink-0 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-primary text-primary-foreground font-mono font-bold text-[10px] leading-none">
+                    {badgeCount > 9 ? '9+' : badgeCount}
+                  </span>
+                )}
               </Link>
             );
           })}

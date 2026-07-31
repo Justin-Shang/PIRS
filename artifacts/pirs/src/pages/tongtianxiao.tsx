@@ -561,6 +561,7 @@ export default function TongtianxiaoPage() {
   const [bannerExpanded, setBannerExpanded] = useState(false);
   const [reportSwitchNotice, setReportSwitchNotice] = useState<string | null>(null);
   const [resetSessionLoading, setResetSessionLoading] = useState(false);
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [showSettingsMenu, setShowSettingsMenu] = useState(false);
   const settingsMenuRef = useRef<HTMLDivElement>(null);
   const reportSwitchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1319,6 +1320,47 @@ export default function TongtianxiaoPage() {
         />
       )}
 
+      {/* ── Reset session confirmation dialog ── */}
+      {showResetConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={() => setShowResetConfirm(false)}>
+          <div
+            className="bg-card border border-border w-full max-w-sm mx-4 shadow-xl"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+              <span className="font-mono font-bold text-sm text-foreground flex items-center gap-2">
+                <RotateCcw className="w-4 h-4 text-amber-400" /> 重置会话
+              </span>
+              <button onClick={() => setShowResetConfirm(false)} className="text-muted-foreground hover:text-foreground">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="px-4 py-4">
+              <p className="font-mono text-sm text-foreground leading-relaxed">
+                确认清除 AI 的会话记忆并重新注入报告上下文？
+              </p>
+              <p className="font-mono text-xs text-muted-foreground mt-1.5">
+                历史消息不会删除，但 AI 将从空白状态重新理解上下文。
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 px-4 py-3 border-t border-border">
+              <button
+                onClick={() => setShowResetConfirm(false)}
+                className="px-4 py-1.5 font-mono text-xs text-muted-foreground hover:text-foreground border border-border hover:border-foreground/30 transition-colors"
+              >
+                取消
+              </button>
+              <button
+                onClick={() => { setShowResetConfirm(false); handleResetSession(); }}
+                className="px-4 py-1.5 font-mono text-xs font-bold bg-amber-500/10 text-amber-400 border border-amber-500/30 hover:bg-amber-500/20 transition-colors"
+              >
+                确认重置
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ── Left sidebar: conversation list ── */}
       <div className="w-64 border-r border-border bg-card flex flex-col shrink-0">
         <div className="p-4 border-b border-border flex items-center justify-between">
@@ -1486,7 +1528,7 @@ export default function TongtianxiaoPage() {
                 {showSettingsMenu && (
                   <div className="absolute right-0 top-full mt-1 z-50 min-w-[160px] bg-card border border-border shadow-lg py-1">
                     <button
-                      onClick={() => { setShowSettingsMenu(false); handleResetSession(); }}
+                      onClick={() => { setShowSettingsMenu(false); setShowResetConfirm(true); }}
                       disabled={resetSessionLoading}
                       className="w-full flex items-center gap-2 px-3 py-2 text-left font-mono text-xs text-foreground hover:bg-muted/60 disabled:opacity-40 transition-colors"
                       title="清除 AI 的旧记忆，重新注入当前报告上下文"

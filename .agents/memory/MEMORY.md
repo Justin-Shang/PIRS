@@ -1,3 +1,0 @@
-- [PIRS Architecture](pirs-arch.md) — full-stack A-share investment research system; backend, schema, design all complete
-- [Clerk Auth Setup](clerk-auth.md) — Google login via Clerk replaces API key login for browser users; API keys retained for Hermes server-to-server
-- [A股数据源 Provider 架构](data-source-providers.md) — 5种可配置数据源(Tushare/AKShare/BaoStock/Custom/Hermes)，settings JSONB配置，Python venv at /home/runner/.pirs-venv
